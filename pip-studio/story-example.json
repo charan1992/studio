@@ -1,0 +1,45 @@
+{
+  "title": "Shadows Are Scary!",
+  "description": "Meet Pip, and discover why he's terrified of something surprisingly small! This tiny friend needs your help to face his fears.",
+  "tags": [
+    "cute",
+    "animal",
+    "short",
+    "funny",
+    "shadow",
+    "adorable",
+    "children"
+  ],
+  "scenes": [
+    {
+      "narration": "Look out! It\u2019s Pip, the smallest roundest thing you\u2019ve ever seen!",
+      "mood": "dawn",
+      "action": "idle"
+    },
+    {
+      "narration": "Pip loves bouncing... but he really doesn't love this.",
+      "mood": "day",
+      "action": "jump"
+    },
+    {
+      "narration": "Watch out! Pip hides when his shadow appears - it\u2019s a very big fear!",
+      "mood": "day",
+      "action": "spin"
+    },
+    {
+      "narration": "Momma Pip tries to reassure him, 'It's just you!'",
+      "mood": "day",
+      "action": "walk"
+    },
+    {
+      "narration": "Suddenly, Pip realizes\u2026 his shadow is wearing a tiny hat!",
+      "mood": "dusk",
+      "action": "jump"
+    },
+    {
+      "narration": "Pip giggles! Shadows aren\u2019t so scary after all \u2013 especially with such good style!",
+      "mood": "night",
+      "action": "idle"
+    }
+  ]
+}

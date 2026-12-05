@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Idea -> story -> voice -> Blender animation -> captions + music -> vertical short.
+
+  python3 make.py --idea "a shy cloud who learns to rain"   # story written by local Ollama
+  python3 make.py story.json                                # or bring your own story
+Output: out/<slug>/final.mp4 and metadata.json (for upload.py).
+"""
+import argparse, json, pathlib, re, shutil, subprocess, urllib.request
+
+FPS = 24
+SIZE = {"short": (1080, 1920), "long": (1920, 1080)}
+MOODS = ("dawn", "day", "dusk", "night")
+ACTIONS = ("idle", "jump", "walk", "spin")
+BLENDER = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
+HERE = pathlib.Path(__file__).resolve().parent
+
+PROMPT = """Write an original, warm, funny 40-second story for a YouTube Short about: {idea}
+The hero is Pip, a small round creature. Return ONLY JSON:
+{{"title": "<= 60 chars, curiosity hook",
+  "description": "2 sentences",
+  "tags": ["5 to 8 tags"],
+  "scenes": [{{"narration": "1-2 short sentences", "mood": "dawn|day|dusk|night", "action": "idle|jump|walk|spin"}}]}}
+Use 4 to 6 scenes. {part}"""
+SHORT_PART = "First line must hook in 2 seconds. End with a twist or a laugh."
+# a 4B model ignores "write 15 scenes" but reliably writes 4-6, so long episodes are written as 3 chained acts
+ACTS = ("This is act 1 of 3 of a longer episode: hook in the first line, then set up what Pip wants.",
+        "This is act 2 of 3: Pip tries to get it and fails in funny ways. Continue from: {so_far}",
+        "This is act 3 of 3: a warm twist resolves it, end with a laugh. Continue from: {so_far}")
+
+
+def run(*cmd):
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+def ask(idea, part, model="gemma3:4b"):
+    body = json.dumps({"model": model, "prompt": PROMPT.format(idea=idea, part=part), "format": "json", "stream": False})
+    req = urllib.request.Request("http://localhost:11434/api/generate", body.encode(), {"Content-Type": "application/json"})
+    return json.loads(json.loads(urllib.request.urlopen(req, timeout=300).read())["response"])
+
+
+def ask_valid(idea, part, tries=3):
+    for k in range(tries):  # a small model sometimes returns JSON with no usable scenes; just ask again
+        try:
+            return validate_story(ask(idea, part))
+        except (ValueError, json.JSONDecodeError):
+            if k == tries - 1:
+                raise
+
+
+def write_story(idea, fmt="short"):
+    if fmt == "short":
+        return ask_valid(idea, SHORT_PART)
+    story = None
+    for act in ACTS:
+        so_far = " ".join(sc["narration"] for sc in story["scenes"]) if story else ""
+        part = ask_valid(idea, act.format(so_far=so_far))
+        story = part if story is None else dict(story, scenes=story["scenes"] + part["scenes"])
+    return story
+
+
+def validate_story(s):
+    """LLM output is untrusted: coerce it into a shape the renderer can't choke on."""
+    scenes = [sc for sc in s.get("scenes") or [] if isinstance(sc, dict) and str(sc.get("narration", "")).strip()]
+    if not scenes:
+        raise ValueError("story has no scenes with narration")
+    return {
+        "title": str(s.get("title") or "Pip's little adventure")[:95],
+        "description": str(s.get("description") or ""),
+        "tags": [str(t) for t in (s.get("tags") or [])][:10],
+        "scenes": [{
+            "narration": re.sub(r"[*_#`]", "", str(sc["narration"])).strip(),  # LLM markdown would be spoken
+            "mood": sc.get("mood") if sc.get("mood") in MOODS else MOODS[i % 4],
+            "action": sc.get("action") if sc.get("action") in ACTIONS else ACTIONS[i % 4],
+        } for i, sc in enumerate(scenes[:16])],
+    }
+
+
+def slug(t):
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:40] or "short"
+
+
+def duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         check=True, capture_output=True, text=True).stdout
+    return float(out)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("story", nargs="?", help="story.json (skip to have Ollama write one)")
+    ap.add_argument("--format", default="short", choices=["short", "long"], help="long = 16:9 episode for the animation channel")
+    ap.add_argument("--idea", default="a tiny creature who is afraid of its own shadow")
+    ap.add_argument("--voice", default="af_heart", help="Kokoro voice, e.g. af_heart, am_michael, bf_emma")
+    a = ap.parse_args()
+
+    story = validate_story(json.loads(pathlib.Path(a.story).read_text()) if a.story else write_story(a.idea, a.format))
+    W, H = SIZE[a.format]
+    out = HERE / "out" / slug(story["title"])
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "story.json").write_text(json.dumps(story, indent=2))
+    print("story:", story["title"])
+
+    # 1. voice — Kokoro runs under uv (needs Python >= 3.10; this script stays on the system 3.9)
+    (out / "render.json").write_text(json.dumps(story["scenes"]))
+    subprocess.run(["uv", "run", "--quiet", str(HERE / "tts.py"), str(out / "render.json"), str(out), a.voice], check=True)
+    for i, sc in enumerate(story["scenes"]):
+        sc["seconds"] = duration(out / f"v{i}.wav") + 0.6
+    (out / "render.json").write_text(json.dumps(story["scenes"]))
+    print("voice done:", round(sum(s["seconds"] for s in story["scenes"]), 1), "s")
+
+    # 2. animation (headless Blender, renders PNG frames per scene)
+    subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
+                    str(out / "render.json"), str(out), a.format], check=True, stdout=subprocess.DEVNULL)
+    print("render done")
+
+    # 3. per-scene clip: frames (caption already rendered in 3D) + voice
+    clips = []
+    for i, sc in enumerate(story["scenes"]):
+        clip = out / f"c{i}.mp4"
+        run("ffmpeg", "-y", "-framerate", str(FPS), "-i", str(out / f"s{i}" / "%04d.png"), "-i", str(out / f"v{i}.wav"),
+            "-vf", f"scale={W}:{H}:flags=lanczos", "-af", "apad", "-shortest",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-ar", "48000", str(clip))
+        clips.append(clip)
+    (out / "list.txt").write_text("".join(f"file '{c}'\n" for c in clips))
+    run("ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(out / "list.txt"), "-c", "copy", str(out / "story.mp4"))
+
+    # 4. music bed — shortcut: a synthesized A-major pad (royalty-free by construction); upgrade to MusicGen.
+    total = duration(out / "story.mp4")
+    pad = ("0.06*sin(2*PI*220*t)*(0.7+0.3*sin(2*PI*0.25*t))+0.04*sin(2*PI*277.18*t)"
+           "+0.04*sin(2*PI*329.63*t)*(0.7+0.3*sin(2*PI*0.17*t))+0.03*sin(2*PI*110*t)")
+    run("ffmpeg", "-y", "-i", str(out / "story.mp4"), "-f", "lavfi", "-i", f"aevalsrc='{pad}':s=48000:d={total}",
+        "-filter_complex", f"[1]afade=t=in:d=1,afade=t=out:st={max(total - 2, 0)}:d=2[m];[0:a][m]amix=inputs=2:duration=first:normalize=0[a]",
+        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+        str(out / "final.mp4"))
+
+    meta = {
+        "title": story["title"] + (" #shorts" if a.format == "short" else ""),
+        "description": story["description"] + "\n\nAnimated with AI-assisted tools. #animation" + (" #shorts" if a.format == "short" else ""),
+        "tags": story["tags"],
+        "madeForKids": False,  # board decides per channel; this is a legal (COPPA) declaration, not a style choice
+    }
+    (out / "metadata.json").write_text(json.dumps(meta, indent=2))
+    print("done:", out / "final.mp4", f"({total:.1f}s)")
+
+
+if __name__ == "__main__":
+    main()

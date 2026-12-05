@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Pip's Shadow Dash</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;font-family:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",system-ui,sans-serif}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Pip's Shadow Dash game. Press space or tap to jump."></canvas>
+<script>
+"use strict";
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+const W = 960, H = 540, GROUND = 430, GRAV = 2600, JUMP = 980;
+let scale = 1, last = 0, state = "title", best = +localStorage.pipBest || 0;
+let pip, rocks, stars, hills, t, speed, score, shake, parts;
+
+function resize() {
+  const dpr = devicePixelRatio || 1;
+  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  scale = Math.min(cv.width / W, cv.height / H);
+}
+addEventListener("resize", resize); resize();
+
+function reset() {
+  pip = { y: GROUND, vy: 0, jumps: 0, squash: 1, blink: 0 };
+  rocks = []; stars = []; parts = []; t = 0; speed = 360; score = 0; shake = 0;
+  hills = [0, 1, 2].map(l => Array.from({ length: 8 }, (_, i) => ({ x: i * 220 + Math.random() * 80, h: 60 + Math.random() * (60 + l * 40) })));
+}
+reset();
+
+// tiny WebAudio blips: no asset files to license
+let ac;
+function beep(f, d = 0.08, type = "sine", v = 0.15) {
+  ac = ac || new AudioContext();
+  const o = ac.createOscillator(), a = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, ac.currentTime);
+  o.frequency.exponentialRampToValueAtTime(f * 1.5, ac.currentTime + d);
+  a.gain.setValueAtTime(v, ac.currentTime); a.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d);
+  o.connect(a).connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+}
+
+function press() {
+  if (state !== "play") { reset(); state = "play"; beep(440, 0.15); return; }
+  if (pip.jumps < 2) { pip.vy = -JUMP * (pip.jumps ? 0.85 : 1); pip.jumps++; pip.squash = 1.35; beep(pip.jumps === 1 ? 520 : 780); }
+}
+addEventListener("keydown", e => { if (e.code === "Space" || e.code === "ArrowUp" || e.code === "Enter") { e.preventDefault(); press(); } });
+cv.addEventListener("pointerdown", e => { e.preventDefault(); press(); });
+
+function burst(x, y, color, n = 12) {
+  for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - .5) * 500, vy: -Math.random() * 500, life: .6, color });
+}
+
+function update(dt) {
+  t += dt;
+  pip.blink = (t % 3.2) < 0.12 ? 1 : 0;
+  pip.squash += (1 - pip.squash) * Math.min(1, dt * 10);
+  hills.forEach((layer, l) => layer.forEach(h => { h.x -= speed * dt * (0.15 + l * 0.2); if (h.x < -260) h.x += 8 * 220; }));
+  if (state !== "play") return;
+  speed += dt * 9; score += dt * speed / 40;
+  pip.vy += GRAV * dt; pip.y += pip.vy * dt;
+  if (pip.y >= GROUND) { if (pip.vy > 300) pip.squash = 0.7; pip.y = GROUND; pip.vy = 0; pip.jumps = 0; }
+
+  const gap = Math.max(260, 520 - speed * 0.25);
+  if (!rocks.length || rocks[rocks.length - 1].x < W - gap - Math.random() * 300)
+    rocks.push({ x: W + 40, w: 34 + Math.random() * 30, h: 30 + Math.random() * 40 });
+  if (Math.random() < dt * 0.9) stars.push({ x: W + 20, y: GROUND - 120 - Math.random() * 170, got: false });
+  rocks.forEach(r => r.x -= speed * dt); stars.forEach(s => s.x -= speed * dt);
+  rocks = rocks.filter(r => r.x > -80); stars = stars.filter(s => s.x > -40 && !s.got);
+
+  const px = 200, R = 34;
+  for (const r of rocks) // circle vs box, forgiving by 6px so near-misses feel fair
+    if (px + R - 6 > r.x && px - R + 6 < r.x + r.w && pip.y - 6 > GROUND - r.h) { die(); return; }
+  for (const s of stars)
+    if (Math.hypot(s.x - px, s.y - (pip.y - R)) < R + 16) { s.got = true; score += 25; burst(s.x, s.y, "#ffd84a"); beep(990, 0.1, "triangle"); }
+  parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 1200 * dt; p.life -= dt; });
+  parts = parts.filter(p => p.life > 0);
+}
+
+function die() {
+  state = "over"; shake = 14; burst(200, pip.y - 34, "#ff7a1a", 24); beep(160, 0.4, "sawtooth", 0.12);
+  best = Math.max(best, Math.floor(score)); localStorage.pipBest = best;
+}
+
+function sky() {
+  const k = Math.min(1, t / 90); // day fades to night as the run goes on
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, `hsl(${215 - k * 20},${60 + k * 10}%,${62 - k * 48}%)`);
+  grd.addColorStop(1, `hsl(${30 - k * 10},${80}%,${78 - k * 50}%)`);
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  const cols = ["#6fa98a", "#4f9a6a", "#3e8a5a"];
+  hills.forEach((layer, l) => {
+    g.fillStyle = cols[l]; g.globalAlpha = 0.5 + l * 0.25;
+    layer.forEach(h => { g.beginPath(); g.ellipse(h.x, GROUND + 20, 140, h.h, 0, Math.PI, 0); g.fill(); });
+  });
+  g.globalAlpha = 1;
+  g.fillStyle = "#5fbf6a"; g.fillRect(0, GROUND, W, H - GROUND);
+  g.fillStyle = "#4aa456"; for (let x = -(t * speed) % 40; x < W; x += 40) g.fillRect(x, GROUND, 20, 6);
+}
+
+function drawPip(x, y) {
+  const R = 34, sx = 1 / Math.sqrt(pip.squash), sy = pip.squash;
+  g.fillStyle = "rgba(0,0,0,.25)"; // the shadow Pip is afraid of: it shrinks as Pip jumps
+  const sh = Math.max(0.3, 1 - (GROUND - y) / 300);
+  g.beginPath(); g.ellipse(x - 8, GROUND + 4, 38 * sh, 9 * sh, 0, 0, 7); g.fill();
+  g.save(); g.translate(x, y); g.scale(sx, sy);
+  const body = g.createRadialGradient(-10, -R - 14, 4, 0, -R, R + 6);
+  body.addColorStop(0, "#ffb070"); body.addColorStop(1, "#ff6a10");
+  g.fillStyle = body; g.beginPath(); g.arc(0, -R, R, 0, 7); g.fill();
+  for (const s of [-1, 1]) {
+    g.fillStyle = "#fff"; g.beginPath(); g.ellipse(s * 12 + 4, -R - 6, 9, pip.blink ? 1.5 : 11, 0, 0, 7); g.fill();
+    if (!pip.blink) { g.fillStyle = "#141626"; g.beginPath(); g.ellipse(s * 12 + 7, -R - 6, 4.5, 6.5, 0, 0, 7); g.fill(); }
+    g.fillStyle = "#ff8fa0"; g.beginPath(); g.ellipse(s * 22 + 4, -R + 8, 6, 3.5, 0, 0, 7); g.fill();
+  }
+  g.restore();
+}
+
+function text(s, x, y, size, color = "#fff", align = "center") {
+  g.font = `800 ${size}px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",system-ui,sans-serif`;
+  g.textAlign = align; g.lineJoin = "round"; g.lineWidth = size / 6;
+  g.strokeStyle = "rgba(10,12,30,.85)"; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
+}
+
+function draw() {
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#0b1026"; g.fillRect(0, 0, cv.width, cv.height);
+  const ox = (cv.width - W * scale) / 2, oy = (cv.height - H * scale) / 2;
+  const s = shake > 0 ? (shake *= 0.85, (Math.random() - .5) * shake) : 0;
+  g.setTransform(scale, 0, 0, scale, ox + s, oy + s);
+  g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip();
+  sky();
+  for (const r of rocks) {
+    const rg = g.createLinearGradient(0, GROUND - r.h, 0, GROUND); rg.addColorStop(0, "#c9cbd6"); rg.addColorStop(1, "#7d8194");
+    g.fillStyle = rg; g.beginPath(); g.roundRect(r.x, GROUND - r.h, r.w, r.h + 4, 10); g.fill();
+  }
+  for (const st of stars) {
+    g.save(); g.translate(st.x, st.y); g.rotate(t * 2); g.fillStyle = "#ffd84a"; g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, rr = i % 2 ? 7 : 16; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    g.fill(); g.restore();
+  }
+  if (state !== "over") drawPip(200, pip.y);
+  for (const p of parts) { g.globalAlpha = Math.max(0, p.life / .6); g.fillStyle = p.color; g.beginPath(); g.arc(p.x, p.y, 5, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  text(String(Math.floor(score)), W - 30, 56, 40, "#fff", "right");
+  text("BEST " + best, W - 30, 88, 20, "#ffd84a", "right");
+  if (state === "title") {
+    text("Pip's Shadow Dash", W / 2, 190, 64, "#ffb070");
+    text("Space / tap to jump · double-jump in the air · grab the stars", W / 2, 245, 22);
+    text("Press to start", W / 2, 300, 30, "#ffd84a");
+  } else if (state === "over") {
+    text("Oof!", W / 2, 200, 72, "#ffb070");
+    text("Score " + Math.floor(score), W / 2, 255, 32);
+    text("Press to try again", W / 2, 305, 26, "#ffd84a");
+  }
+  g.restore();
+}
+
+function frame(now) {
+  const dt = Math.min(0.033, (now - last) / 1000 || 0); last = now;
+  update(dt); draw(); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
