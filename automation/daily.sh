@@ -37,7 +37,7 @@ make_video() {  # $1 business folder, $2 extra make.py args; pops the first idea
     (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$dir"/out/*/ | head -1)") || echo "$dir: upload failed"
   fi
 }
-echo "--- 1 YouTube Shorts"; make_video 1-youtube-shorts ""
+echo "--- 1 YouTube Shorts (realistic)"; make_video 1-youtube-shorts "--look realistic"
 [[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
 
 forms=(3-amazon-kdp/out/books/*/KDP-FORM.txt(N)); packs=(7-etsy-printables/out/*(/N))  # globs, not ls: ls with no match lists cwd

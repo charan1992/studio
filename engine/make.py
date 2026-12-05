@@ -21,10 +21,20 @@ The hero is Pip, a small round creature. Return ONLY JSON:
   "tags": ["5 to 8 tags"],
   "scenes": [{{"narration": "1-2 short sentences", "mood": "dawn|day|dusk|night", "action": "idle|jump|walk|spin"}}]}}
 Use 4 to 6 scenes. {part}"""
+# realistic look: no Pip; one fixed character description is repeated in every shot so the AI keeps them consistent
+PROMPT_REAL = """Write an original, gripping 40-second fictional story for a realistic, cinematic YouTube Short about: {idea}
+Return ONLY JSON:
+{{"title": "<= 60 chars, curiosity hook",
+  "description": "2 sentences",
+  "tags": ["5 to 8 tags"],
+  "character": "one line describing how the main character looks (species or age, build, colors, clothing)",
+  "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot: who, doing what, where, light, camera angle"}}]}}
+Use 5 to 7 scenes. {part}"""
 SHORT_PART = "First line must hook in 2 seconds. End with a twist or a laugh."
+REAL_PART = "First line must hook in 2 seconds. Keep it believable; end with an emotional or surprising payoff, no jokes."
 # a 4B model ignores "write 15 scenes" but reliably writes 4-6, so long episodes are written as 3 chained acts
-ACTS = ("This is act 1 of 3 of a longer episode: hook in the first line, then set up what Pip wants.",
-        "This is act 2 of 3: Pip tries to get it and fails in funny ways. Continue from: {so_far}",
+ACTS = ("This is act 1 of 3 of a longer episode: hook in the first line, then set up what the hero wants.",
+        "This is act 2 of 3: the hero tries to get it and fails in funny ways. Continue from: {so_far}",
         "This is act 3 of 3: a warm twist resolves it, end with a laugh. Continue from: {so_far}")
 
 
@@ -32,28 +42,29 @@ def run(*cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
-def ask(idea, part, model="gemma3:4b"):
-    body = json.dumps({"model": model, "prompt": PROMPT.format(idea=idea, part=part), "format": "json", "stream": False})
+def ask(idea, part, model="gemma3:4b", template=PROMPT):
+    body = json.dumps({"model": model, "prompt": template.format(idea=idea, part=part), "format": "json", "stream": False})
     req = urllib.request.Request("http://localhost:11434/api/generate", body.encode(), {"Content-Type": "application/json"})
     return json.loads(json.loads(urllib.request.urlopen(req, timeout=300).read())["response"])
 
 
-def ask_valid(idea, part, tries=3):
+def ask_valid(idea, part, tries=3, template=PROMPT):
     for k in range(tries):  # a small model sometimes returns JSON with no usable scenes; just ask again
         try:
-            return validate_story(ask(idea, part))
+            return validate_story(ask(idea, part, template=template))
         except (ValueError, json.JSONDecodeError):
             if k == tries - 1:
                 raise
 
 
-def write_story(idea, fmt="short"):
+def write_story(idea, fmt="short", look="cartoon"):
+    template = PROMPT_REAL if look == "realistic" else PROMPT
     if fmt == "short":
-        return ask_valid(idea, SHORT_PART)
+        return ask_valid(idea, REAL_PART if look == "realistic" else SHORT_PART, template=template)
     story = None
     for act in ACTS:
         so_far = " ".join(sc["narration"] for sc in story["scenes"]) if story else ""
-        part = ask_valid(idea, act.format(so_far=so_far))
+        part = ask_valid(idea, act.format(so_far=so_far), template=template)
         story = part if story is None else dict(story, scenes=story["scenes"] + part["scenes"])
     return story
 
@@ -67,10 +78,12 @@ def validate_story(s):
         "title": str(s.get("title") or "Pip's little adventure")[:95],
         "description": str(s.get("description") or ""),
         "tags": [str(t) for t in (s.get("tags") or [])][:10],
+        "character": str(s.get("character") or "")[:300],
         "scenes": [{
             "narration": re.sub(r"[*_#`]", "", str(sc["narration"])).strip(),  # LLM markdown would be spoken
             "mood": sc.get("mood") if sc.get("mood") in MOODS else MOODS[i % 4],
             "action": sc.get("action") if sc.get("action") in ACTIONS else ACTIONS[i % 4],
+            "visual": re.sub(r"[*_#`]", "", str(sc.get("visual") or sc["narration"])).strip(),
         } for i, sc in enumerate(scenes[:16])],
     }
 
@@ -91,9 +104,11 @@ def main():
     ap.add_argument("--format", default="short", choices=["short", "long"], help="long = 16:9 episode for the animation channel")
     ap.add_argument("--idea", default="a tiny creature who is afraid of its own shadow")
     ap.add_argument("--voice", default="af_heart", help="Kokoro voice, e.g. af_heart, am_michael, bf_emma")
+    ap.add_argument("--look", default="cartoon", choices=["cartoon", "realistic"],
+                    help="cartoon = Pip in Blender; realistic = free AI stills + AI motion (engine/realistic.py)")
     a = ap.parse_args()
 
-    story = validate_story(json.loads(pathlib.Path(a.story).read_text()) if a.story else write_story(a.idea, a.format))
+    story = validate_story(json.loads(pathlib.Path(a.story).read_text()) if a.story else write_story(a.idea, a.format, a.look))
     W, H = SIZE[a.format]
     out = pathlib.Path.cwd() / "out" / slug(story["title"])  # run from 1-youtube-shorts/ or 2-animation-channel/: output lands there
     out.mkdir(parents=True, exist_ok=True)
@@ -108,16 +123,21 @@ def main():
     (out / "render.json").write_text(json.dumps(story["scenes"]))
     print("voice done:", round(sum(s["seconds"] for s in story["scenes"]), 1), "s")
 
-    # 2. animation (headless Blender, renders PNG frames per scene)
-    subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
-                    str(out / "render.json"), str(out), a.format], check=True, stdout=subprocess.DEVNULL)
+    # 2. pictures: Pip in headless Blender (PNG frames), or realistic AI shots (s<i>.mp4 with captions)
+    if a.look == "realistic":
+        (out / "real.json").write_text(json.dumps({"character": story["character"], "scenes": story["scenes"]}))
+        subprocess.run(["uv", "run", "--quiet", str(HERE / "realistic.py"), str(out / "real.json"), str(out), a.format], check=True)
+    else:
+        subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
+                        str(out / "render.json"), str(out), a.format], check=True, stdout=subprocess.DEVNULL)
     print("render done")
 
     # 3. per-scene clip: frames (caption already rendered in 3D) + voice
     clips = []
     for i, sc in enumerate(story["scenes"]):
         clip = out / f"c{i}.mp4"
-        run("ffmpeg", "-y", "-framerate", str(FPS), "-i", str(out / f"s{i}" / "%04d.png"), "-i", str(out / f"v{i}.wav"),
+        frames = ["-i", str(out / f"s{i}.mp4")] if a.look == "realistic" else ["-framerate", str(FPS), "-i", str(out / f"s{i}" / "%04d.png")]
+        run("ffmpeg", "-y", *frames, "-i", str(out / f"v{i}.wav"),
             "-vf", f"scale={W}:{H}:flags=lanczos", "-af", "apad", "-shortest",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-ar", "48000", str(clip))
         clips.append(clip)
@@ -135,7 +155,8 @@ def main():
 
     meta = {
         "title": story["title"] + (" #shorts" if a.format == "short" else ""),
-        "description": story["description"] + "\n\nAnimated with AI-assisted tools. #animation" + (" #shorts" if a.format == "short" else ""),
+        "description": story["description"] + ("\n\nA fictional story. Visuals made with AI." if a.look == "realistic" else
+                                               "\n\nAnimated with AI-assisted tools. #animation") + (" #shorts" if a.format == "short" else ""),
         "tags": story["tags"],
         "madeForKids": False,  # board decides per channel; this is a legal (COPPA) declaration, not a style choice
     }
@@ -149,7 +170,7 @@ def clean(out):
     for f in out.iterdir():
         if f.is_dir() and re.fullmatch(r"s\d+", f.name):
             shutil.rmtree(f)  # rendered PNG frames
-        elif re.fullmatch(r"c\d+\.mp4|v\d+\.(wav|aiff)|story\.mp4|list\.txt|render\.json", f.name):
+        elif re.fullmatch(r"c\d+\.mp4|s\d+\.mp4|still\d+\.jpg|cf-\d+\.jpg|v\d+\.(wav|aiff)|story\.mp4|list\.txt|render\.json|real\.json", f.name):
             f.unlink()
 
 
