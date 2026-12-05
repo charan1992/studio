@@ -42,6 +42,15 @@ def build_pages(story, art, author):
     return pages
 
 
+def render_stills(scenes, out, fmt):
+    """One Blender still per scene (fmt: book | line | sticker); returns the PNG paths in scene order."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "render.json").write_text(json.dumps([dict(sc, seconds=3) for sc in scenes]))
+    subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
+                    str(out / "render.json"), str(out), fmt], check=True, stdout=subprocess.DEVNULL)
+    return [next((out / f"s{i}").glob("*.png")) for i in range(len(scenes))]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("story")
@@ -51,11 +60,7 @@ def main():
     if len(story["scenes"]) < 11:
         raise SystemExit(f"{len(story['scenes'])} scenes gives under 24 pages; make a story with make.py --format long")
     out = pathlib.Path(a.story).parent / "book"
-    out.mkdir(exist_ok=True)
-    (out / "render.json").write_text(json.dumps([dict(sc, seconds=3) for sc in story["scenes"]]))
-    subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
-                    str(out / "render.json"), str(out), "book"], check=True, stdout=subprocess.DEVNULL)
-    art = [next((out / f"s{i}").glob("*.png")) for i in range(len(story["scenes"]))]
+    art = render_stills(story["scenes"], out, "book")
     pages = build_pages(story, art, a.author)
     pdf = out / "interior.pdf"
     # dpi per axis so the page is exactly 8.625 x 8.75 in (whole pixels at 300 dpi can't hit 8.625)

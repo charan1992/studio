@@ -5,7 +5,9 @@ import json, math, random, sys, textwrap
 import bpy
 
 scenes_path, out, fmt = (sys.argv[sys.argv.index("--") + 1:] + ["short"])[:3]
-RES = {"short": (540, 960), "long": (960, 540), "book": (2588, 2625)}  # book: 8.5in square page + bleed @300dpi
+RES = {"short": (540, 960), "long": (960, 540), "book": (2588, 2625),  # book: 8.5in square page + bleed @300dpi
+       "line": (2100, 2100), "sticker": (4000, 4000)}  # coloring-page art, die-cut sticker art
+STILL = fmt in ("book", "line", "sticker")  # one image per scene instead of an animation
 SCENES = json.load(open(scenes_path))
 FPS = 24
 MOOD = {  # sky, sun color, sun energy, sun elevation (deg)
@@ -73,6 +75,7 @@ for _ in range(14):
 for _ in range(8):
     add("ico_sphere", (rnd.uniform(-4, 4), rnd.uniform(-1, 4), 0), (rnd.uniform(.2, .45),) * 3, (0.55, 0.55, 0.6),
         subdivisions=1, smooth=False)
+set_objs = [o for o in sc.objects if o.type == "MESH"]
 
 # Pip: round body, big eyes, rosy cheeks — parented to an empty that we animate
 pip = bpy.data.objects.new("pip", None)
@@ -102,6 +105,22 @@ for z, color, off in ((-1.5, (1, 1, 1), 0.0), (-1.51, (0, 0, 0), 0.0094)):  # wh
     t.parent, t.location = cam, (0, -0.39, z)
     caps.append(t)
 
+if fmt == "line":  # coloring page: everything flat white except pupils, black Freestyle outlines
+    for m in bpy.data.materials:
+        b = m.node_tree.nodes["Principled BSDF"].inputs
+        c = (0, 0, 0, 1) if b["Base Color"].default_value[0] < 0.1 else (1, 1, 1, 1)
+        b["Base Color"].default_value = b["Emission Color"].default_value = c
+        b["Emission Strength"].default_value = 1.0
+    sc.view_settings.view_transform = "Standard"
+    sc.render.use_freestyle = True
+    sc.render.line_thickness_mode, sc.render.line_thickness = "ABSOLUTE", 5
+    for o in set_objs:  # the ground cuts rocks into open, uncolorable shapes
+        o.hide_render = o.name.startswith("Ico")
+elif fmt == "sticker":  # Pip alone on transparency; sticker.py adds the die-cut border
+    sc.render.film_transparent = True
+    for o in set_objs:
+        o.hide_render = True
+
 
 def key(o, frame, **props):
     for k, v in props.items():
@@ -110,21 +129,29 @@ def key(o, frame, **props):
 
 
 for i, s in enumerate(SCENES):
-    sky, sun_col, sun_e, elev = MOOD[s["mood"]]
+    sky, sun_col, sun_e, elev = MOOD["day" if fmt == "sticker" else s["mood"]]  # stickers need bright, even color
     bg.inputs["Color"].default_value = (*sky, 1)
     bg.inputs["Strength"].default_value = 0.45
     sun.data.color, sun.data.energy = sun_col, sun_e
     sun.rotation_euler = (math.radians(90 - elev), 0, math.radians(30))
+    if fmt == "line":  # no light, white world: flat shapes so only the outlines show
+        bg.inputs["Color"].default_value, bg.inputs["Strength"].default_value = (1, 1, 1, 1), 1.0
+        sun.data.energy = fill.data.energy = 0
     for c in caps:
         c.data.body = "\n".join(textwrap.wrap(s["narration"], 40 if fmt == "long" else 20))
-        c.hide_render = fmt == "book"  # book text goes on its own page
+        c.hide_render = STILL  # stills carry their text outside the image
 
     n = math.ceil(s["seconds"] * FPS)
     sc.frame_start, sc.frame_end = 1, n
     for o in (pip, cam, *(e for e, _ in eyes)):
         o.animation_data_clear()
-    key(cam, 1, location=(0, -8.6, 2.0))
-    key(cam, n, location=(0, -7.6, 1.9))  # slow push-in keeps shots alive
+    if fmt in ("line", "sticker"):
+        a = math.radians(0.6 * ((i * 37) % 100 - 50))  # varied views within +-30 deg: wider and the eyes poke out of the silhouette
+        d = 6.5 if fmt == "line" else 4.5  # sticker: still fits a full jump; stickers.py crops to Pip
+        cam.location, cam.rotation_euler = (d * math.sin(a), -d * math.cos(a), 1.9), (math.radians(84), 0, a)
+    else:
+        key(cam, 1, location=(0, -8.6, 2.0))
+        key(cam, n, location=(0, -7.6, 1.9))  # slow push-in keeps shots alive
     for f in range(1, n + 1, 2):
         t = f / FPS
         x, z, rz, squash = 0.0, 0.0, 0.0, 1 + 0.04 * math.sin(t * 4)
@@ -143,7 +170,7 @@ for i, s in enumerate(SCENES):
         key(e, b, scale=(sy.x, sy.y, 0.03))
         key(e, b + 2, scale=sy)
     sc.render.filepath = f"{out}/s{i}/####"
-    if fmt == "book":  # one still at n//2: spin has come full circle (Pip faces us), jump is near its peak
+    if STILL:  # one still at n//2: spin has come full circle (Pip faces us), jump is near its peak
         sc.frame_start = sc.frame_end = max(1, n // 2)
     bpy.ops.render.render(animation=True)
     print(f"scene {i + 1}/{len(SCENES)} rendered ({n} frames)", flush=True)

@@ -29,6 +29,13 @@ uv run book.py out/<title>/story.json --author "Your Pen Name"
 ```
 Writes `out/<title>/book/interior.pdf`: 8.5×8.5 in with bleed, 300 dpi, ≥ 24 pages (needs a long-format story). Make the cover in KDP Cover Creator from any illustration in `book/`. When you upload, KDP asks whether content is AI-generated: answer yes.
 
+## Coloring book (Amazon KDP) and stickers
+```bash
+uv run coloring.py out/<title>/story.json --author "Your Pen Name"   # 8.5x11 B&W interior, single-sided pages
+uv run stickers.py                                                   # 12 die-cut PNGs in out/stickers/
+```
+KDP prints books only. Stickers go to print-on-demand sticker shops (Redbubble, Etsy printers).
+
 ## Free AI video clips (Higgsfield-style, $0)
 ```bash
 uv run freevideo.py "Pip bounces through a snowy forest" -o clip.mp4          # text to video
@@ -57,5 +64,6 @@ Unverified Google API projects can only upload private videos until the project 
 ## Files
 - `make.py`: the pipeline · `blender_scene.py`: Pip, the set, the camera, the captions · `tts.py`: narration · `upload.py`: YouTube upload
 - `book.py`: KDP interior · `freevideo.py`: free AI clips · `higgsfield.py`: paid AI clips
-- Tests: `python3 test_make.py`, `python3 test_higgsfield.py`, `uv run test_book.py` · `COMPANY.md`: the strategy
+- `coloring.py`: KDP coloring book · `stickers.py`: die-cut sticker art
+- Tests: `python3 test_make.py`, `python3 test_higgsfield.py`, `uv run test_book.py`, `uv run test_print.py` · `COMPANY.md`: the strategy
 - Keep `client_secret.json` and `token.json` private.
