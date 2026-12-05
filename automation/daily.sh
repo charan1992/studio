@@ -19,15 +19,6 @@ export CF_API_TOKEN=$(security find-generic-password -s studio-cf-token -w 2>/de
 
 curl -s localhost:11434/api/version >/dev/null || { ollama serve >/dev/null 2>&1 & sleep 5; }
 
-echo "--- 3 Amazon KDP: book queue"
-(cd 3-amazon-kdp && uv run --quiet themebook.py --queue queue.txt) || echo "KDP step failed"
-
-echo "--- 7 Etsy: pack finished books"
-for form in 3-amazon-kdp/out/books/*/KDP-FORM.txt(N); do
-  book=${form:h}
-  [[ -d 7-etsy-printables/out/${book:t} ]] || (cd 7-etsy-printables && uv run --quiet etsy_pack.py "$ROOT/$book") || echo "Etsy pack failed: ${book:t}"
-done
-
 make_video() {  # $1 business folder, $2 extra make.py args; pops the first idea from ideas.txt
   local dir=$1 idea; idea=$(grep -v '^\s*#' "$dir/ideas.txt" | grep -m1 .)
   [[ -z $idea ]] && { echo "$dir: ideas.txt is empty"; return; }
@@ -39,6 +30,17 @@ make_video() {  # $1 business folder, $2 extra make.py args; pops the first idea
 }
 echo "--- 1 YouTube Shorts (realistic)"; make_video 1-youtube-shorts "--look realistic"
 [[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
+
+# books after the videos: they use most of the free image quota, and a Short needs only ~6 images
+echo "--- 3 Amazon KDP: book queue"
+(cd 3-amazon-kdp && uv run --quiet themebook.py --queue queue.txt) || echo "KDP step failed"
+
+echo "--- 7 Etsy: pack finished books"
+for form in 3-amazon-kdp/out/books/*/KDP-FORM.txt(N); do
+  book=${form:h}
+  [[ -d 7-etsy-printables/out/${book:t} ]] || (cd 7-etsy-printables && uv run --quiet etsy_pack.py "$ROOT/$book") || echo "Etsy pack failed: ${book:t}"
+done
+
 
 forms=(3-amazon-kdp/out/books/*/KDP-FORM.txt(N)); packs=(7-etsy-printables/out/*(/N))  # globs, not ls: ls with no match lists cwd
 ready=${#forms}; packs=${#packs}
