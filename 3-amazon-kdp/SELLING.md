@@ -26,7 +26,7 @@ Output in `out/books/<theme>/`: `interior.pdf`, `cover-front.png` and **`KDP-FOR
 ## 3. Upload a book (about 5 minutes, with KDP-FORM.txt open beside you)
 Bookshelf → **+ Create** → **Paperback**, then copy the fields in order:
 1. **Details:** title, subtitle, author, description, reading age, categories, 7 keywords → *Save and Continue*.
-2. **Content:** free KDP ISBN · black & white, white paper · 8.5 × 11 in · no bleed · matte · upload `interior.pdf` · Cover Creator with `cover-front.png` · AI content: **yes** · *Launch Previewer* and check every page.
+2. **Content:** free KDP ISBN · black & white, white paper · 8.5 × 11 in · no bleed · matte · upload `interior.pdf` · cover: *Upload a cover you already have* → `cover.pdf` (full wrap, made for you) · AI content: **yes** · *Launch Previewer* and check every page.
 3. **Rights & pricing:** all territories · price from the form (check the printing cost KDP shows) → **Publish**.
 
 Amazon reviews each book, usually within 72 hours, then it goes live worldwide.

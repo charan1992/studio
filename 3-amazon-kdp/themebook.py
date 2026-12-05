@@ -10,14 +10,16 @@ Writes out/books/<slug>/: interior.pdf (8.5x11 B&W, single-sided), cover-front.p
 field, checked), listing.json, page PNGs. Re-run the same command to resume after a free-quota stop.
   uv run themebook.py --queue queue.txt     # daily automation: works through the queue, resumes tomorrow
 Original themes only: no brand characters (Bluey, Pokemon, Disney...). Amazon removes those and bans repeat accounts.
-Optional: export HF_TOKEN=hf_... (free Hugging Face account) for a bigger daily free GPU quota.
+Image sources, tried in order: Cloudflare Workers AI free tier (export CF_ACCOUNT_ID=... CF_API_TOKEN=..., ~150 pages/day),
+then the Hugging Face Space (export HF_TOKEN=hf_... for more quota). When one runs out, the next takes over.
 """
-import argparse, json, os, pathlib, re, types, urllib.request
+import argparse, base64, json, os, pathlib, re, types, urllib.error, urllib.request
 
 from gradio_client import Client
 from gradio_client.exceptions import AppError
 from PIL import Image
 
+import cover
 from coloring import H, MARGIN, W, title_page
 
 SPACE = "black-forest-labs/FLUX.1-schnell"
@@ -62,6 +64,56 @@ def black_ratio(img):
 
 
 HERE = pathlib.Path(__file__).resolve().parent
+CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"  # same Apache-2.0 model as the HF Space, ~15x more free images a day
+
+
+def cloudflare(tmp):
+    """Cloudflare Workers AI free tier (10,000 neurons/day). Needs CF_ACCOUNT_ID + CF_API_TOKEN (Workers AI permission)."""
+    url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID']}/ai/run/{CF_MODEL}"
+
+    def draw(prompt, w, h):  # returns 1024x1024; to_line_art / the cover fit it to the page
+        req = urllib.request.Request(url, json.dumps({"prompt": prompt[:2048], "steps": 4}).encode(),
+                                     {"Authorization": f"Bearer {os.environ['CF_API_TOKEN']}", "Content-Type": "application/json"})
+        try:
+            r = json.loads(urllib.request.urlopen(req, timeout=120).read())
+        except urllib.error.HTTPError as e:  # 429 = daily free allowance used; anything else: let the next provider try
+            raise AppError(f"cloudflare {e.code}: {e.read()[:200]!r}")
+        path = tmp / "cf-last.jpg"
+        path.write_bytes(base64.b64decode(r["result"]["image"]))
+        return str(path)
+    return draw
+
+
+def hf_space():
+    client = Client(SPACE, token=os.environ.get("HF_TOKEN") or None, verbose=False)
+
+    def draw(prompt, w, h):
+        img, _ = client.predict(prompt=prompt, seed=0, randomize_seed=True, width=w, height=h,
+                                num_inference_steps=4, api_name="/infer")
+        return img
+    return draw
+
+
+def providers(tmp):
+    cf = [cloudflare(tmp)] if os.environ.get("CF_ACCOUNT_ID") and os.environ.get("CF_API_TOKEN") else []
+    return cf + [hf_space()]
+
+
+def make_draw(chain):
+    """Try image providers in order; one that runs out of quota or fails is dropped for the rest of the run.
+    Content-filter blocks are re-raised: draw_all swaps in a gentler subject instead."""
+    chain = list(chain)
+
+    def draw(prompt, w, h):
+        while True:
+            try:
+                return chain[0](prompt, w, h)
+            except AppError as e:
+                if "content filter" in str(e).lower() or len(chain) == 1:
+                    raise
+                print(f"  image provider stopped ({str(e)[:80]}), switching to the next one")
+                chain.pop(0)
+    return draw
 BRANDS = ("disney", "pixar", "marvel", "pokemon", "pokémon", "bluey", "barbie", "minecraft", "roblox", "fortnite", "labubu",
           "kpop demon hunters", "paw patrol", "peppa", "sonic", "mario", "frozen", "hello kitty", "stitch", "spider-man")
 
@@ -115,7 +167,7 @@ Release: Release my book for sale now
 ISBN: Get a free KDP ISBN
 Print options: Black & white interior, white paper | Trim size 8.5 x 11 in | Bleed: No bleed | Cover finish: Matte
 Manuscript: upload interior.pdf   ({page_count} pages)
-Book cover: Launch Cover Creator > upload cover-front.png as the front image > add title + author
+Book cover: "Upload a cover you already have" > upload cover.pdf (designed full wrap, exact size; preview: cover-preview.jpg)
 AI-generated content: Yes. Images: AI-generated. Text: AI-assisted (pick the options that match how much you edited)
 > Launch Previewer > check every page > Approve > Save and Continue
 
@@ -142,12 +194,7 @@ def make_book(theme, age, pages, author):
     book["subtitle"] = f"{pages} Original Coloring Pages for " + ("Kids Ages 4-8" if age == "kids" else "Teens")
     plan_file.write_text(json.dumps(book, indent=2))
 
-    client = Client(SPACE, token=os.environ.get("HF_TOKEN") or None, verbose=False)
-
-    def draw(prompt, w, h):
-        img, _ = client.predict(prompt=prompt, seed=0, randomize_seed=True, width=w, height=h,
-                                num_inference_steps=4, api_name="/infer")
-        return img
+    draw = make_draw(providers(out))
 
     try:
         draw_all(book, out, a, draw, W - 2 * MARGIN, H - 2 * MARGIN)
@@ -165,8 +212,9 @@ def make_book(theme, age, pages, author):
         p.paste(art, ((W - art.width) // 2, (H - art.height) // 2))
         pdf_pages += [p, blank]
     pdf_pages[0].save(out / "interior.pdf", save_all=True, append_images=pdf_pages[1:], resolution=300)
+    cover.build(out, author, "4-8" if age == "kids" else "13+")  # designed full-wrap cover.pdf, sized for this page count
     (out / "KDP-FORM.txt").write_text(kdp_form(book, a, len(pdf_pages)))
-    print(f"done: {out}  (interior.pdf {len(pdf_pages)} pages, cover-front.png, KDP-FORM.txt)")
+    print(f"done: {out}  (interior.pdf {len(pdf_pages)} pages, cover.pdf, KDP-FORM.txt)")
     return True
 
 

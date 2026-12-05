@@ -13,6 +13,9 @@ echo "=== $(date) ==="
 # HF token lives in the macOS Keychain, never in the repo (store once: see automation/README.md)
 export HF_TOKEN=$(security find-generic-password -s studio-hf-token -w 2>/dev/null || true)
 [[ -z $HF_TOKEN ]] && echo "note: no HF token in Keychain; using the small anonymous quota"
+export CF_ACCOUNT_ID=$(security find-generic-password -s studio-cf-account -w 2>/dev/null || true)
+export CF_API_TOKEN=$(security find-generic-password -s studio-cf-token -w 2>/dev/null || true)
+[[ -z $CF_API_TOKEN ]] && echo "note: no Cloudflare keys in Keychain; images come from Hugging Face only"
 
 curl -s localhost:11434/api/version >/dev/null || { ollama serve >/dev/null 2>&1 & sleep 5; }
 

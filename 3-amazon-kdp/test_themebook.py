@@ -1,7 +1,7 @@
 # /// script
 # dependencies = ["pillow", "gradio_client"]
 # ///
-import tempfile, pathlib, types
+import tempfile, pathlib, types, json
 from PIL import Image, ImageDraw
 import themebook as tb
 
@@ -44,3 +44,27 @@ q = d / "queue.txt"
 q.write_text("# theme | age | designs\ncute dinosaurs | kids | 12\n\nfantasy dragons | teens | 30  # teen line\n")
 assert tb.read_queue(q) == [("cute dinosaurs", "kids", 12), ("fantasy dragons", "teens", 30)]
 print("kdp ok")
+
+# designed cover: KDP full-wrap size for this page count, barcode box left white
+import cover
+cd = d / "coverbook"; cd.mkdir()
+for i in range(12):
+    Image.new("1", (2190, 2800), 1).save(cd / f"page-{i + 1:02d}.png")
+Image.new("RGB", (1024, 1312), (90, 160, 230)).save(cd / "cover-front.png")
+(cd / "listing.json").write_text(json.dumps({"title": "Dino Pals Coloring Book", "description": "Cute dinos.", "subjects": ["x"] * 12}))
+pdf, (w, h, spine) = cover.build(cd)
+assert abs(spine - 26 * 0.002252) < 1e-9 and abs(w - (0.25 + 17 + spine)) < 0.005 and abs(h - 11.25) < 0.005
+print("cover ok")
+
+# provider fallback: quota error moves to the next provider; filter blocks are not swallowed
+log = []
+def out_of_quota(p, w, h): log.append("cf"); raise tb.AppError("cloudflare 429: daily limit")
+def works(p, w, h): log.append("hf"); return "img.png"
+draw = tb.make_draw([out_of_quota, works])
+assert draw("x", 1, 1) == "img.png" and draw("y", 1, 1) == "img.png" and log == ["cf", "hf", "hf"]  # cf dropped after failing
+def blocked(p, w, h): raise tb.AppError("This request was blocked by our content filter.")
+try:
+    tb.make_draw([blocked, works])("x", 1, 1); raise AssertionError("filter block swallowed")
+except tb.AppError:
+    pass
+print("providers ok")
