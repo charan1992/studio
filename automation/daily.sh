@@ -1,0 +1,44 @@
+#!/bin/zsh
+# Daily studio run: KDP book queue -> Etsy packs -> one YouTube Short (+ an animation episode on Sundays).
+# Stops at what Amazon/Etsy/YouTube require a human for: it never publishes; it tells you what is ready to upload.
+# Run by hand:  zsh automation/daily.sh      Scheduled: see automation/README.md
+set -u
+ROOT=${0:A:h:h}
+cd "$ROOT"
+export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+mkdir -p automation/logs
+exec >> "automation/logs/$(date +%F).log" 2>&1
+echo "=== $(date) ==="
+
+# HF token lives in the macOS Keychain, never in the repo (store once: see automation/README.md)
+export HF_TOKEN=$(security find-generic-password -s studio-hf-token -w 2>/dev/null || true)
+[[ -z $HF_TOKEN ]] && echo "note: no HF token in Keychain; using the small anonymous quota"
+
+curl -s localhost:11434/api/version >/dev/null || { ollama serve >/dev/null 2>&1 & sleep 5; }
+
+echo "--- 3 Amazon KDP: book queue"
+(cd 3-amazon-kdp && uv run --quiet themebook.py --queue queue.txt) || echo "KDP step failed"
+
+echo "--- 7 Etsy: pack finished books"
+for form in 3-amazon-kdp/out/books/*/KDP-FORM.txt(N); do
+  book=${form:h}
+  [[ -d 7-etsy-printables/out/${book:t} ]] || (cd 7-etsy-printables && uv run --quiet etsy_pack.py "$ROOT/$book") || echo "Etsy pack failed: ${book:t}"
+done
+
+make_video() {  # $1 business folder, $2 extra make.py args; pops the first idea from ideas.txt
+  local dir=$1 idea; idea=$(grep -v '^\s*#' "$dir/ideas.txt" | grep -m1 .)
+  [[ -z $idea ]] && { echo "$dir: ideas.txt is empty"; return; }
+  (cd "$dir" && python3 ../engine/make.py --idea "$idea" ${=2}) || { echo "$dir: video failed"; return; }
+  grep -vxF "$idea" "$dir/ideas.txt" > "$dir/ideas.tmp" && mv "$dir/ideas.tmp" "$dir/ideas.txt"
+  if [[ -f engine/token.json ]]; then  # YouTube connected once by hand (first upload opens a browser)
+    (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$dir"/out/*/ | head -1)") || echo "$dir: upload failed"
+  fi
+}
+echo "--- 1 YouTube Shorts"; make_video 1-youtube-shorts ""
+[[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
+
+forms=(3-amazon-kdp/out/books/*/KDP-FORM.txt(N)); packs=(7-etsy-printables/out/*(/N))  # globs, not ls: ls with no match lists cwd
+ready=${#forms}; packs=${#packs}
+echo "--- ready for you: $ready KDP books (open each KDP-FORM.txt), $packs Etsy packs, private videos in YouTube Studio"
+osascript -e "display notification \"$ready KDP books and $packs Etsy packs ready to upload\" with title \"Studio daily run\"" 2>/dev/null
+echo "=== done $(date) ==="

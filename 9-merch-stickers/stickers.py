@@ -4,14 +4,16 @@
 # ///
 """Pip die-cut sticker art: transparent PNGs with a white cut border, 300 dpi.
 
-  uv run stickers.py            # -> out/stickers/pip-01.png ... (12 poses: 4 actions x 3 angles)
+  uv run stickers.py            # -> out/pip-01.png ... (12 poses: 4 actions x 3 angles)
 Upload to print-on-demand sticker shops (Redbubble, Etsy printers). Amazon KDP and Merch on Demand don't print stickers.
 """
-import pathlib
+import pathlib, sys
 
 from PIL import Image, ImageFilter
 
-from book import HERE, render_stills
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "3-amazon-kdp"))  # business folders aren't packages; reuse the book's Blender still renderer
+from book import render_stills  # noqa: E402
 
 BORDER = 45  # px at 300 dpi, about 4 mm of white around the art: the die-cut line
 
@@ -32,7 +34,7 @@ def die_cut(src):
 
 def main():
     poses = [{"narration": "", "mood": "day", "action": act} for act in ("idle", "jump", "walk", "spin") for _ in range(3)]
-    out = HERE / "out" / "stickers"
+    out = HERE / "out"
     for i, src in enumerate(render_stills(poses, out / "render", "sticker"), 1):
         die_cut(src).save(out / f"pip-{i:02d}.png", dpi=(300, 300))
     print(f"done: {out} ({len(poses)} stickers)")

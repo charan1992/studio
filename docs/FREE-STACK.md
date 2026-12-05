@@ -2,7 +2,7 @@
 
 What each paid tool is replaced with, and **whether you may sell what it makes**. The license column matters: a "free" model with a non-commercial license can get your channel or books taken down. Licenses change: re-check a project's LICENSE file before building a business on it.
 
-✅ commercial use OK · ⚠️ conditions · ❌ non-commercial (don't sell output) · ★ already in our `pip-studio`
+✅ commercial use OK · ⚠️ conditions · ❌ non-commercial (don't sell output) · ★ already in this repo (`engine/`, `3-amazon-kdp/`)
 
 ## Free LLM APIs (scripts, stories, titles, listings)
 | Repo / service | What it is |

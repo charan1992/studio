@@ -1,0 +1,5 @@
+# one Short idea per line; the daily run uses the top line and removes it
+Pip tries to count the stars
+Pip and the rainy day puddle
+Pip learns to whistle
+Pip makes friends with a snail

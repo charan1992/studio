@@ -46,7 +46,7 @@ def render_stills(scenes, out, fmt):
     """One Blender still per scene (fmt: book | line | sticker); returns the PNG paths in scene order."""
     out.mkdir(parents=True, exist_ok=True)
     (out / "render.json").write_text(json.dumps([dict(sc, seconds=3) for sc in scenes]))
-    subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
+    subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE.parent / "engine" / "blender_scene.py"), "--",
                     str(out / "render.json"), str(out), fmt], check=True, stdout=subprocess.DEVNULL)
     return [next((out / f"s{i}").glob("*.png")) for i in range(len(scenes))]
 

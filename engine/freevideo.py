@@ -26,7 +26,7 @@ def main():
     ap.add_argument("--aspect", default="9:16", choices=SIZE)
     a = ap.parse_args()
     h, w = SIZE[a.aspect]
-    client = Client(SPACE, token=os.environ.get("HF_TOKEN"), verbose=False)
+    client = Client(SPACE, token=os.environ.get("HF_TOKEN") or None, verbose=False)
     video, seed = client.predict(
         prompt=a.prompt,
         negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted, text, watermark",

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Idea -> story -> voice -> Blender animation -> captions + music -> vertical short.
 
-  python3 make.py --idea "a shy cloud who learns to rain"   # story written by local Ollama
-  python3 make.py story.json                                # or bring your own story
-Output: out/<slug>/final.mp4 and metadata.json (for upload.py).
+  cd 1-youtube-shorts && python3 ../engine/make.py --idea "a shy cloud who learns to rain"   # story by local Ollama
+  python3 ../engine/make.py story.json --format long                                    # or bring your own story
+Output: ./out/<slug>/final.mp4 and metadata.json (for upload.py), in the folder you run it from.
 """
 import argparse, json, pathlib, re, shutil, subprocess, urllib.request
 
@@ -95,7 +95,7 @@ def main():
 
     story = validate_story(json.loads(pathlib.Path(a.story).read_text()) if a.story else write_story(a.idea, a.format))
     W, H = SIZE[a.format]
-    out = HERE / "out" / slug(story["title"])
+    out = pathlib.Path.cwd() / "out" / slug(story["title"])  # run from 1-youtube-shorts/ or 2-animation-channel/: output lands there
     out.mkdir(parents=True, exist_ok=True)
     (out / "story.json").write_text(json.dumps(story, indent=2))
     print("story:", story["title"])

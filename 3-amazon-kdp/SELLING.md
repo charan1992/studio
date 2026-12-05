@@ -1,6 +1,6 @@
 # How to sell our coloring books on Amazon (KDP)
 
-Amazon only lets the account owner publish, so steps 1–4 are yours. Everything else comes out of `themebook.py`.
+Amazon only lets the account owner publish, and KDP has no upload API (bots on seller accounts break Amazon's rules), so steps 2–3 are yours. Everything else comes out of `themebook.py` and the daily run.
 
 ## 0. Pick a theme that sells and is legal
 - **Original themes only.** No Bluey, Pokémon, Disney, KPop Demon Hunters, Labubu or any brand. Amazon removes these books, and repeat takedowns ban the whole account.
@@ -12,23 +12,24 @@ Amazon only lets the account owner publish, so steps 1–4 are yours. Everything
 
 ## 1. Make the book
 ```bash
-export HF_TOKEN=hf_...     # free: huggingface.co → Settings → Access Tokens → "Read" token
-uv run themebook.py "cute dinosaurs" --age kids --pages 30 --author "Your Pen Name"
+uv run themebook.py "cute dinosaurs" --age kids --pages 30 --author "Your Pen Name"   # or let the daily run work through queue.txt
 ```
-You get `out/books/<theme>/interior.pdf`, `cover-front.png` and `listing.json` (title, description, 7 keywords). **Flip through every page** before uploading, and delete and re-run any page that's broken. AI sometimes draws extra legs or garbled shapes, and buyers' 1-star reviews kill a listing.
+Output in `out/books/<theme>/`: `interior.pdf`, `cover-front.png` and **`KDP-FORM.txt`** (every form field, already checked). **Flip through every page** first and delete and re-run any broken one: AI sometimes draws extra legs or garbled shapes, and early 1-star reviews kill a listing.
 
-## 2. Open a KDP account (once)
-kdp.amazon.com → sign in with an Amazon account → fill in the **tax interview** and **bank details**. You can publish under a pen name.
+## 2. Set up your KDP account (once, about 30 minutes)
+1. **Account:** kdp.amazon.com → sign in with your Amazon account (or create one) → turn on two-step verification.
+2. **Author/publisher info:** your legal name and address (the pen name goes on each book, not here).
+3. **Tax interview:** Account → Tax information. As an individual outside the US you fill in **W-8BEN** inside the interview. Enter your country's tax ID; if your country has a tax treaty with the US (most EU countries do), the interview applies it, which usually lowers or removes the 30% US withholding on US sales.
+4. **Getting paid:** add your bank account (IBAN). Amazon pays each marketplace about 60 days after the end of the month in which the sales happened.
+5. **At home:** income from KDP is taxable where you live. Register the side business with your local tax office from the first sale.
 
-## 3. Create the paperback
-Bookshelf → **+ Create** → **Paperback**:
-1. **Details:** title, subtitle, author (pen name), description, all copied from `listing.json`. Primary audience: pick the age range.
-2. **Keywords:** the 7 from `listing.json`.
-3. **Categories:** Children's Books › Activities, Crafts & Games › Coloring Books (teens: Teen & Young Adult › Art).
-4. **AI content:** KDP asks whether the book contains AI-generated content. Answer **yes, images**. It isn't shown to buyers, but lying about it risks the account.
-5. **Content:** free KDP ISBN · black & white interior, white paper · trim **8.5 × 11 in** · **no bleed** · matte cover · upload `interior.pdf`.
-6. **Cover:** **Cover Creator** → upload `cover-front.png` as the front image → add title and pen name in its layout. It builds the spine and back for you.
-7. **Previewer:** check every page.
+## 3. Upload a book (about 5 minutes, with KDP-FORM.txt open beside you)
+Bookshelf → **+ Create** → **Paperback**, then copy the fields in order:
+1. **Details:** title, subtitle, author, description, reading age, categories, 7 keywords → *Save and Continue*.
+2. **Content:** free KDP ISBN · black & white, white paper · 8.5 × 11 in · no bleed · matte · upload `interior.pdf` · Cover Creator with `cover-front.png` · AI content: **yes** · *Launch Previewer* and check every page.
+3. **Rights & pricing:** all territories · price from the form (check the printing cost KDP shows) → **Publish**.
+
+Amazon reviews each book, usually within 72 hours, then it goes live worldwide.
 
 ## 4. Price it
 Royalty is a % of list price minus printing cost. Since June 2025 the rate on Amazon.com is **50% below $9.99 and 60% at $9.99 or more**. Printing cost is a fixed fee plus a per-page fee. KDP's pricing page shows the exact figure for your page count; check it there before setting a price.
