@@ -12,3 +12,14 @@ except ValueError:
     pass
 assert slug("Pip & the Shadow!") == "pip-the-shadow"
 print("ok")
+
+# clean() keeps only final.mp4, metadata.json, story.json (and book folders)
+import pathlib, tempfile
+from make import clean
+d = pathlib.Path(tempfile.mkdtemp())
+for n in ["final.mp4", "metadata.json", "story.json", "c0.mp4", "c12.mp4", "v3.wav", "story.mp4", "list.txt", "render.json"]:
+    (d / n).write_text("x")
+(d / "s0").mkdir(); (d / "book").mkdir()
+clean(d)
+assert sorted(p.name for p in d.iterdir()) == ["book", "final.mp4", "metadata.json", "story.json"]
+print("clean ok")

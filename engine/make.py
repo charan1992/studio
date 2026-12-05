@@ -140,7 +140,17 @@ def main():
         "madeForKids": False,  # board decides per channel; this is a legal (COPPA) declaration, not a style choice
     }
     (out / "metadata.json").write_text(json.dumps(meta, indent=2))
+    clean(out)
     print("done:", out / "final.mp4", f"({total:.1f}s)")
+
+
+def clean(out):
+    """Keep only what people and later steps use: final.mp4, metadata.json, story.json (books are made from it)."""
+    for f in out.iterdir():
+        if f.is_dir() and re.fullmatch(r"s\d+", f.name):
+            shutil.rmtree(f)  # rendered PNG frames
+        elif re.fullmatch(r"c\d+\.mp4|v\d+\.(wav|aiff)|story\.mp4|list\.txt|render\.json", f.name):
+            f.unlink()
 
 
 if __name__ == "__main__":
