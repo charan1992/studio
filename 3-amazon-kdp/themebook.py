@@ -20,7 +20,8 @@ from gradio_client.exceptions import AppError
 from PIL import Image
 
 import cover
-from coloring import H, MARGIN, W, title_page
+import layout
+from coloring import H, W
 
 SPACE = "black-forest-labs/FLUX.1-schnell"
 STYLE = {
@@ -38,7 +39,10 @@ ASK = """You plan an original coloring book about "{theme}" for {age}. Return ON
 {{"title": "Amazon title, <= 60 chars, includes the theme",
   "description": "3 short sentences for the Amazon page",
   "keywords": ["7 Amazon search phrases buyers type"],
-  "subjects": ["{n} different page ideas, each one short scene with one main character doing something"]}}
+  "kicker": "short catchy line above the title, <= 45 chars",
+  "pages": [{{"scene": "short scene with one main character doing something",
+             "name": "that character's name, 1-3 words, like Baby Allosaurus",
+             "fact": "one true, simple fun fact about it, <= 90 chars"}}, ... {n} pages, all different]}}
 No brand names, licensed characters or celebrities."""
 
 
@@ -46,12 +50,17 @@ def plan(theme, age, n, model="gemma3:4b"):
     body = json.dumps({"model": model, "prompt": ASK.format(theme=theme, age=age, n=n), "format": "json", "stream": False})
     req = urllib.request.Request("http://localhost:11434/api/generate", body.encode(), {"Content-Type": "application/json"})
     p = json.loads(json.loads(urllib.request.urlopen(req, timeout=300).read())["response"])
-    subjects = [str(s) for s in p.get("subjects") or [] if str(s).strip()]
+    # scene, name and fact come together per page, so a name can never end up over another page's picture
+    rows = [r for r in p.get("pages") or [] if isinstance(r, dict) and str(r.get("scene", "")).strip()][:n]
+    subjects = [str(r["scene"]) for r in rows]
     if len(subjects) < n:  # small models undercount: pad with numbered variations rather than failing
         subjects += [f"{theme}, scene {i + 1}" for i in range(n - len(subjects))]
     return {"title": str(p.get("title") or f"{theme.title()} Coloring Book")[:200],
             "description": str(p.get("description") or ""),
-            "keywords": [str(k) for k in (p.get("keywords") or [])][:7], "subjects": subjects[:n]}
+            "keywords": [str(k) for k in (p.get("keywords") or [])][:7], "subjects": subjects[:n],
+            "kicker": str(p.get("kicker") or "")[:60], "theme": theme,
+            # names/facts may come back short: missing ones just leave that page without a header name or fact box
+            "names": [str(r.get("name", ""))[:30] for r in rows], "facts": [str(r.get("fact", ""))[:120] for r in rows]}
 
 
 def to_line_art(src, box_w, box_h):
@@ -199,7 +208,7 @@ Print options: Black & white interior, white paper | Trim size 8.5 x 11 in | Ble
 Manuscript: upload interior.pdf   ({page_count} pages)
 Book cover: "Upload a cover you already have" > upload cover.pdf (designed full wrap, exact size; preview: cover-preview.jpg)
 AI-generated content: Yes. Images: AI-generated. Text: AI-assisted (pick the options that match how much you edited)
-> Launch Previewer > check every page > Approve > Save and Continue
+> Launch Previewer > check every page, and that every fun fact is true (AI-written: fix wrong ones in listing.json and re-run) > Approve > Save and Continue
 
 == 3. RIGHTS & PRICING ==
 Territories: All territories (worldwide rights)
@@ -221,28 +230,24 @@ def make_book(theme, age, pages, author):
         plan_file.write_text(json.dumps(plan(theme, age, pages), indent=2))
     book = json.loads(plan_file.read_text())
     # subtitle built from real numbers: an LLM-written page count was wrong, and a false listing breaks KDP rules
+    book.setdefault("theme", theme)
     book["subtitle"] = f"{pages} Original Coloring Pages for " + ("Kids Ages 4-8" if age == "kids" else "Teens")
     plan_file.write_text(json.dumps(book, indent=2))
 
     draw = make_draw(providers(out))
 
     try:
-        draw_all(book, out, a, draw, W - 2 * MARGIN, H - 2 * MARGIN)
+        draw_all(book, out, a, draw, *layout.art_box())
     except AppError as e:  # free GPU quota; finished pages are kept on disk
         done = len(list(out.glob("page-*.png")))
         print(f"{theme}: stopped at {done}/{len(book['subjects'])} pages: {e}\n"
               "Set HF_TOKEN (free account at huggingface.co/settings/tokens) or wait, then re-run to resume.")
         return False
 
-    blank = Image.new("RGB", (W, H), "white")
-    pdf_pages = [title_page(book["title"], author, book["subtitle"]), blank]
-    for i in range(len(book["subjects"])):
-        art = Image.open(out / f"page-{i + 1:02d}.png").convert("RGB")
-        p = blank.copy()
-        p.paste(art, ((W - art.width) // 2, (H - art.height) // 2))
-        pdf_pages += [p, blank]
+    arts = [Image.open(out / f"page-{i + 1:02d}.png") for i in range(len(book["subjects"]))]
+    pdf_pages = layout.interior(book, arts, age)
     pdf_pages[0].save(out / "interior.pdf", save_all=True, append_images=pdf_pages[1:], resolution=300)
-    cover.build(out, author, "4-8" if age == "kids" else "13+")  # designed full-wrap cover.pdf, sized for this page count
+    cover.build(out, author, "4-8" if age == "kids" else "13+", len(pdf_pages))  # spine width follows the page count
     (out / "KDP-FORM.txt").write_text(kdp_form(book, a, len(pdf_pages)))
     print(f"done: {out}  (interior.pdf {len(pdf_pages)} pages, cover.pdf, KDP-FORM.txt)")
     return True
@@ -304,8 +309,11 @@ def draw_all(book, out, a, draw, box_w, box_h):
             except AppError as e:
                 if "content filter" not in str(e).lower():
                     raise  # quota and outages stop the run (resumable); only filter blocks are retried
-                subject = f"a cute friendly cartoon character from the theme {a.theme}, smiling, in a sunny meadow"
+                subject = f"a calm, friendly {a.theme} resting in a peaceful natural setting"
                 book["subjects"][i] = subject  # keep listing.json in step with what the page actually shows
+                for k in ("names", "facts"):  # the old name/fact no longer match this page's picture
+                    if i < len(book.get(k) or []):
+                        book[k][i] = ""
                 (out / "listing.json").write_text(json.dumps(book, indent=2))
                 print(f"  page {i + 1}: blocked by the image filter, using a gentler subject")
                 prompt = PAGE.format(subject=subject, style=STYLE[a.age])

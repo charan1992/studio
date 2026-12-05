@@ -53,7 +53,7 @@ for i in range(12):
 Image.new("RGB", (1024, 1312), (90, 160, 230)).save(cd / "cover-front.png")
 (cd / "listing.json").write_text(json.dumps({"title": "Dino Pals Coloring Book", "description": "Cute dinos.", "subjects": ["x"] * 12}))
 pdf, (w, h, spine) = cover.build(cd)
-assert abs(spine - 26 * 0.002252) < 1e-9 and abs(w - (0.25 + 17 + spine)) < 0.005 and abs(h - 11.25) < 0.005
+assert abs(spine - 28 * 0.002252) < 1e-9 and abs(w - (0.25 + 17 + spine)) < 0.005 and abs(h - 11.25) < 0.005
 print("cover ok")
 
 # provider fallback: quota error moves to the next provider; filter blocks are not swallowed
@@ -68,3 +68,17 @@ try:
 except tb.AppError:
     pass
 print("providers ok")
+
+# interior layout: title + designs + certificate, each with a blank back; names/facts stay on their own page
+import layout
+from PIL import Image as _I
+bk = {"title": "Realistic Dinosaurs Coloring Book", "subtitle": "2 Original Coloring Pages for Kids Ages 4-8",
+      "theme": "realistic dinosaurs", "subjects": ["a", "b"], "names": ["T Rex"], "facts": ["Big teeth."]}
+pg = layout.interior(bk, [_I.new("1", (900, 1100), 1)] * 2, "kids")
+assert len(pg) == 4 + 2 * 2 and all(p.size == (2550, 3300) for p in pg)
+# filter fallback clears that page's name and fact
+book = {"subjects": ["x", "a Velociraptor"], "names": ["X", "Velociraptor"], "facts": ["f1", "f2"]}
+d2 = pathlib.Path(tempfile.mkdtemp())
+tb.draw_all(book, d2, types.SimpleNamespace(age="kids", theme="dinos"), fake_draw, 200, 260)
+assert book["names"][1] == "" and book["facts"][1] == "" and book["names"][0] == "X"
+print("layout ok")
