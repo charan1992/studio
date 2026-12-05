@@ -77,7 +77,10 @@ def cloudflare(tmp):
         try:
             r = json.loads(urllib.request.urlopen(req, timeout=120).read())
         except urllib.error.HTTPError as e:  # 429 = daily free allowance used; anything else: let the next provider try
-            raise AppError(f"cloudflare {e.code}: {e.read()[:200]!r}")
+            body = e.read().decode(errors="replace")[:300]
+            if e.code == 400 and "prompt" in body.lower():  # Cloudflare's own prompt check: treat like a filter block
+                raise AppError(f"content filter (cloudflare): {body}")
+            raise AppError(f"cloudflare {e.code}: {body}")
         path = tmp / "cf-last.jpg"
         path.write_bytes(base64.b64decode(r["result"]["image"]))
         return str(path)
@@ -254,6 +257,14 @@ def main():
         raise SystemExit(1)
 
 
+def cover_prompt(theme, age):
+    # the words "book" or "cover" make FLUX letter a fake title that clashes with ours: describe a picture only
+    look = "cute chunky cartoon, kawaii faces" if age == "kids" else "epic stylish fantasy illustration"
+    return (f"Full color {look} illustration of {theme}, two or three characters in the lower half, "
+            "bright saturated colors, thick clean outlines, simple open sky in the upper third, "
+            "picture only, no words, no lettering, no signs, no logos")
+
+
 def draw_all(book, out, a, draw, box_w, box_h):
     for i, subject in enumerate(book["subjects"]):
         page = out / f"page-{i + 1:02d}.png"
@@ -281,8 +292,7 @@ def draw_all(book, out, a, draw, box_w, box_h):
 
     cover = out / "cover-front.png"
     if not cover.exists():
-        src = draw(f"Children's coloring book front cover illustration, {a.theme}, {STYLE[a.age]}, bright cheerful colors, "
-                   "centered characters, plain top area left empty for a title, no text, no letters", 1024, 1312)
+        src = draw(cover_prompt(a.theme, a.age), 1024, 1312)
         Image.open(src).convert("RGB").resize((W, H), Image.LANCZOS).save(cover)
 
 
