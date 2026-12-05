@@ -13,7 +13,7 @@ Original themes only: no brand characters (Bluey, Pokemon, Disney...). Amazon re
 Image sources, tried in order: Cloudflare Workers AI free tier (export CF_ACCOUNT_ID=... CF_API_TOKEN=..., ~150 pages/day),
 then the Hugging Face Space (export HF_TOKEN=hf_... for more quota). When one runs out, the next takes over.
 """
-import argparse, base64, json, os, pathlib, re, types, urllib.error, urllib.request
+import argparse, base64, json, os, pathlib, re, subprocess, types, urllib.error, urllib.request
 
 from gradio_client import Client
 from gradio_client.exceptions import AppError
@@ -24,8 +24,11 @@ from coloring import H, MARGIN, W, title_page
 
 SPACE = "black-forest-labs/FLUX.1-schnell"
 STYLE = {
-    "kids": "for children ages 4-8, bold thick outlines, big simple shapes, large open areas to color, cute and friendly",
-    "teens": "for teens, detailed intricate line work, decorative patterns, dynamic composition, cool and stylish",
+    # realistic: true-to-life anatomy and habitats sell to buyers who find cartoon books babyish
+    "kids": "realistic and true to life, accurate natural proportions, clear confident outlines, "
+            "medium detail with open areas a child can color, simple natural background",
+    "teens": "highly realistic, anatomically accurate, fine detailed line work showing texture (scales, fur, feathers), "
+             "natural habitat background, dramatic composition",
 }
 MAX_BLACK = 0.30  # a page more than 30% black is shaded/filled, not colorable: redraw it
 PAGE = ("Black and white coloring book page, {subject}, {style}. Clean black line art on pure white background, "
@@ -87,6 +90,29 @@ def cloudflare(tmp):
     return draw
 
 
+FREEFIELD = pathlib.Path(os.environ.get("FREEFIELD_DIR", pathlib.Path.home() / "freefield"))
+
+
+def freefield_ready():
+    env = FREEFIELD / ".env"
+    return env.exists() and re.search(r"^COMFY_BASE_URL=https://(?!YOUR-WORKSPACE)\S+", env.read_text(), re.M) is not None
+
+
+def freefield(tmp, app="z-image"):
+    """Freefield (github.com/neuregex/freefield) on your Modal GPU: Z-Image Turbo (Apache-2.0), more realistic than
+    FLUX-schnell. Paid from Modal's free monthly credits; the backend sleeps when idle."""
+    def draw(prompt, w, h):  # z-image takes 768/1024/1280/1536 per side
+        cmd = ["node", "--env-file-if-exists=.env", "--experimental-strip-types", "--disable-warning=ExperimentalWarning",
+               "server/cli.ts", "app", app, "--set", f"prompt={prompt}", "--set", "width=1024",
+               "--set", f"height={1280 if h > w else 1024}", "--out", str(tmp / "freefield")]
+        r = subprocess.run(cmd, cwd=FREEFIELD, capture_output=True, text=True, timeout=1200)
+        saved = re.findall(r"^saved (.+)$", r.stdout, re.M)
+        if r.returncode or not saved:
+            raise AppError(f"freefield: {(r.stderr or r.stdout).strip()[-300:]}")
+        return saved[-1]
+    return draw
+
+
 def hf_space():
     client = Client(SPACE, token=os.environ.get("HF_TOKEN") or None, verbose=False)
 
@@ -99,7 +125,8 @@ def hf_space():
 
 def providers(tmp):
     cf = [cloudflare(tmp)] if os.environ.get("CF_ACCOUNT_ID") and os.environ.get("CF_API_TOKEN") else []
-    return cf + [hf_space()]
+    ff = [freefield(tmp)] if freefield_ready() else []
+    return ff + cf + [hf_space()]
 
 
 def make_draw(chain):
@@ -259,9 +286,9 @@ def main():
 
 def cover_prompt(theme, age):
     # the words "book" or "cover" make FLUX letter a fake title that clashes with ours: describe a picture only
-    look = "cute chunky cartoon, kawaii faces" if age == "kids" else "epic stylish fantasy illustration"
-    return (f"Full color {look} illustration of {theme}, two or three characters in the lower half, "
-            "bright saturated colors, thick clean outlines, simple open sky in the upper third, "
+    look = "friendly, bright and colorful" if age == "kids" else "epic and dramatic"
+    return (f"Photorealistic {look} image of {theme}, two or three of them in the lower half, true to life detail, "
+            "natural cinematic lighting, vivid colors, simple open sky in the upper third, "
             "picture only, no words, no lettering, no signs, no logos")
 
 

@@ -1,6 +1,7 @@
 # theme | kids|teens | designs (>= 12; 25+ recommended)  — one book per line, made in order
-cute dinosaurs | kids | 12
-trucks and construction vehicles | kids | 25
-cute axolotls | kids | 25
-kawaii capybaras | kids | 25
-fantasy dragons | teens | 30
+# "realistic" is in the theme on purpose: it lands in the title, and buyers search for it
+realistic dinosaurs | kids | 25
+realistic trucks and construction vehicles | kids | 25
+realistic axolotls | kids | 25
+realistic capybaras | kids | 25
+realistic dragons | teens | 30
