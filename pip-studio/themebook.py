@@ -25,6 +25,8 @@ STYLE = {
     "teens": "for teens, detailed intricate line work, decorative patterns, dynamic composition, cool and stylish",
 }
 MAX_BLACK = 0.30  # a page more than 30% black is shaded/filled, not colorable: redraw it
+PAGE = ("Black and white coloring book page, {subject}, {style}. Clean black line art on pure white background, "
+        "no shading, no gray, no color, no text, no border, whole subject in frame")
 
 ASK = """You plan an original coloring book about "{theme}" for {age}. Return ONLY JSON:
 {{"title": "Amazon title, <= 60 chars, includes the theme",
@@ -55,7 +57,7 @@ def to_line_art(src, box_w, box_h):
 
 
 def black_ratio(img):
-    return 1 - sum(1 for v in img.getdata() if v) / (img.width * img.height)
+    return img.histogram()[0] / (img.width * img.height)  # mode "1": bucket 0 counts black pixels
 
 
 def main():
@@ -108,10 +110,20 @@ def draw_all(book, out, a, draw, box_w, box_h):
         page = out / f"page-{i + 1:02d}.png"
         if page.exists():
             continue  # resume
-        prompt = (f"Black and white coloring book page, {subject}, {STYLE[a.age]}. Clean black line art on pure white "
-                  "background, no shading, no gray, no color, no text, no border, whole subject in frame")
+        prompt = PAGE.format(subject=subject, style=STYLE[a.age])
         for attempt in range(3):
-            art = to_line_art(draw(prompt, 1024, 1312), box_w, box_h)
+            try:
+                src = draw(prompt, 1024, 1312)
+            except AppError as e:
+                if "content filter" not in str(e).lower():
+                    raise  # quota and outages stop the run (resumable); only filter blocks are retried
+                subject = f"a cute friendly cartoon character from the theme {a.theme}, smiling, in a sunny meadow"
+                book["subjects"][i] = subject  # keep listing.json in step with what the page actually shows
+                (out / "listing.json").write_text(json.dumps(book, indent=2))
+                print(f"  page {i + 1}: blocked by the image filter, using a gentler subject")
+                prompt = PAGE.format(subject=subject, style=STYLE[a.age])
+                continue
+            art = to_line_art(src, box_w, box_h)
             if black_ratio(art) <= MAX_BLACK:
                 break
             print(f"  page {i + 1}: too dark ({black_ratio(art):.0%}), redrawing")
