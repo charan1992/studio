@@ -30,10 +30,10 @@ def caption_page(art, text, size=78):
     return page
 
 
-def title_page(title, author):
+def title_page(title, author, subtitle="A Pip Coloring Book"):
     page = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(page)
-    for text, size, y in ((title, 150, 1000), ("A Pip Coloring Book", 90, 1350), (f"by {author}", 70, 1500),
+    for text, size, y in ((title, 150, 1000), (subtitle, 90, 1350), (f"by {author}", 70, 1500),
                           ("This book belongs to:", 80, 2300), ("_" * 24, 80, 2480)):
         f = ImageFont.truetype(FONT, size)
         body = "\n".join(textwrap.wrap(text, 18 if size > 100 else 40))
