@@ -19,16 +19,20 @@ export CF_API_TOKEN=$(security find-generic-password -s studio-cf-token -w 2>/de
 
 curl -s localhost:11434/api/version >/dev/null || { ollama serve >/dev/null 2>&1 & sleep 5; }
 
-make_video() {  # $1 business folder, $2 extra make.py args; pops the first idea from ideas.txt
-  local dir=$1 idea; idea=$(grep -v '^\s*#' "$dir/ideas.txt" | grep -m1 .)
+make_video() {  # $1 business folder, $2 extra make.py args, $3 optional idea; else pops the first line of ideas.txt
+  local dir=$1 idea=${3:-}; [[ -z $idea ]] && idea=$(grep -v '^\s*#' "$dir/ideas.txt" | grep -m1 .)
   [[ -z $idea ]] && { echo "$dir: ideas.txt is empty"; return; }
+  echo "idea: $idea"
   (cd "$dir" && python3 ../engine/make.py --idea "$idea" ${=2}) || { echo "$dir: video failed"; return; }
   grep -vxF "$idea" "$dir/ideas.txt" > "$dir/ideas.tmp" && mv "$dir/ideas.tmp" "$dir/ideas.txt"
   if [[ -f engine/token.json ]]; then  # YouTube connected once by hand (first upload opens a browser)
     (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$dir"/out/*/ | head -1)") || echo "$dir: upload failed"
   fi
 }
-echo "--- 1 YouTube Shorts (realistic)"; make_video 1-youtube-shorts "--look realistic"
+echo "--- 1 YouTube Shorts (realistic)"
+# odd days: a new story seeded by today's Google trends; even days (or no trend idea): your own ideas.txt
+trend=""; (( $(date +%j) % 2 )) && trend=$(python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null)
+make_video 1-youtube-shorts "--look realistic" "$trend"
 [[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
 
 # books after the videos: they use most of the free image quota, and a Short needs only ~6 images

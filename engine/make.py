@@ -31,8 +31,14 @@ Return ONLY JSON:
   "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot: who, doing what, where, light, camera angle"}}]}}
 Use 5 to 7 scenes. Plan them like a film: open on a wide establishing shot, then mix medium shots and close-ups
 (eyes, hands, small details), one clear action per shot, and end on an emotional close-up. {part}"""
-SHORT_PART = "First line must hook in 2 seconds. End with a twist or a laugh."
-REAL_PART = "First line must hook in 2 seconds. Keep it believable; end with an emotional or surprising payoff, no jokes."
+# blader/humanizer (MIT) rules, cut to what a narration needs: AI tells kill retention and read as mass-produced
+HUMAN = (" Write like a person telling a friend: plain everyday words, short sentences, vary how sentences start, concrete"
+         " details (a name, a sound, a smell). Never use dashes, 'not X but Y', lists of three, or words like delve,"
+         " testament, tapestry, vibrant, journey, embark, symphony, whisper of, little did.")
+TELLS = re.compile(r"\u2014|\u2013| -- |\b(delve|delves|testament|tapestry|vibrant|embark|embarked|symphony|"
+                   r"little did|whisper of|in a world where|unbreakable bond|heartwarming|unwavering)\b|\bnot (just|only) [\w' ]{1,30}?,? but\b", re.I)
+SHORT_PART = "First line must hook in 2 seconds. End with a twist or a laugh." + HUMAN
+REAL_PART = "First line must hook in 2 seconds. Keep it believable; end with an emotional or surprising payoff, no jokes." + HUMAN
 # a 4B model ignores "write 15 scenes" but reliably writes 4-6, so long episodes are written as 3 chained acts
 ACTS = ("This is act 1 of 3 of a longer episode: hook in the first line, then set up what the hero wants.",
         "This is act 2 of 3: the hero tries to get it and fails in funny ways. Continue from: {so_far}",
@@ -49,13 +55,23 @@ def ask(idea, part, model="gemma3:4b", template=PROMPT):
     return json.loads(json.loads(urllib.request.urlopen(req, timeout=300).read())["response"])
 
 
+def ai_tells(story):
+    return TELLS.findall(" ".join([story["title"]] + [sc["narration"] for sc in story["scenes"]]))
+
+
 def ask_valid(idea, part, tries=3, template=PROMPT):
-    for k in range(tries):  # a small model sometimes returns JSON with no usable scenes; just ask again
+    best = None
+    for k in range(tries):  # a small model sometimes returns JSON with no usable scenes, or AI-sounding lines; ask again
         try:
-            return validate_story(ask(idea, part, template=template))
+            story = validate_story(ask(idea, part, template=template))
         except (ValueError, json.JSONDecodeError):
-            if k == tries - 1:
+            if k == tries - 1 and best is None:
                 raise
+            continue
+        if not ai_tells(story):
+            return story
+        best = best or story
+    return best
 
 
 def write_story(idea, fmt="short", look="cartoon"):
