@@ -29,7 +29,8 @@ Return ONLY JSON:
   "tags": ["5 to 8 tags"],
   "character": "one line describing how the main character looks (species or age, build, colors, clothing)",
   "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot: who, doing what, where, light, camera angle"}}]}}
-Use 5 to 7 scenes. {part}"""
+Use 5 to 7 scenes. Plan them like a film: open on a wide establishing shot, then mix medium shots and close-ups
+(eyes, hands, small details), one clear action per shot, and end on an emotional close-up. {part}"""
 SHORT_PART = "First line must hook in 2 seconds. End with a twist or a laugh."
 REAL_PART = "First line must hook in 2 seconds. Keep it believable; end with an emotional or surprising payoff, no jokes."
 # a 4B model ignores "write 15 scenes" but reliably writes 4-6, so long episodes are written as 3 chained acts
