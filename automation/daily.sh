@@ -25,14 +25,26 @@ make_video() {  # $1 business folder, $2 extra make.py args, $3 optional idea; e
   echo "idea: $idea"
   (cd "$dir" && python3 ../engine/make.py --idea "$idea" ${=2}) || { echo "$dir: video failed"; return; }
   grep -vxF "$idea" "$dir/ideas.txt" > "$dir/ideas.tmp" && mv "$dir/ideas.tmp" "$dir/ideas.txt"
+  upload_latest "$dir"
+}
+upload_latest() {
   if [[ -f engine/token.json ]]; then  # YouTube connected once by hand (first upload opens a browser)
-    (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$dir"/out/*/ | head -1)") || echo "$dir: upload failed"
+    (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$1"/out/*/ | head -1)") || echo "$1: upload failed"
   fi
 }
 echo "--- 1 YouTube Shorts (realistic)"
 # odd days: a new story seeded by today's Google trends; even days (or no trend idea): your own ideas.txt
-trend=""; (( $(date +%j) % 2 )) && trend=$(python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null)
-make_video 1-youtube-shorts "--look realistic" "$trend"
+# a Short stopped by the free image quota (story + voice saved, no final.mp4) is finished first, newest first
+pending=""; for d in $(ls -td 1-youtube-shorts/out/*/ 2>/dev/null); do
+  [[ -f $d/story.json && ! -f $d/final.mp4 ]] && { pending=$d; break; }; done
+if [[ -n $pending ]]; then
+  echo "resuming ${${pending%/}:t}"
+  (cd 1-youtube-shorts && python3 ../engine/make.py "$ROOT/${pending}story.json" --look realistic) && upload_latest 1-youtube-shorts \
+    || echo "resume failed: ${${pending%/}:t}"
+else
+  trend=""; (( $(date +%j) % 2 )) && trend=$(python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null)
+  make_video 1-youtube-shorts "--look realistic" "$trend"
+fi
 [[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
 
 # books after the videos: they use most of the free image quota, and a Short needs only ~6 images
