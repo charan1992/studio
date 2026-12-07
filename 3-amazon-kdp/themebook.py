@@ -48,7 +48,13 @@ No brand names, licensed characters or celebrities."""
 def plan(theme, age, n, model="gemma3:4b"):
     body = json.dumps({"model": model, "prompt": ASK.format(theme=theme, age=age, n=n), "format": "json", "stream": False})
     req = urllib.request.Request("http://localhost:11434/api/generate", body.encode(), {"Content-Type": "application/json"})
-    p = json.loads(json.loads(urllib.request.urlopen(req, timeout=300).read())["response"])
+    for k in range(3):  # a small model sometimes cuts its JSON short on long plans: ask again
+        try:
+            p = json.loads(json.loads(urllib.request.urlopen(req, timeout=300).read())["response"])
+            break
+        except json.JSONDecodeError:
+            if k == 2:
+                raise
     # scene, name and fact come together per page, so a name can never end up over another page's picture
     rows = [r for r in p.get("pages") or [] if isinstance(r, dict) and str(r.get("scene", "")).strip()][:n]
     subjects = [str(r["scene"]) for r in rows]

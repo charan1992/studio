@@ -30,9 +30,13 @@ def run(*cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
-def still_prompt(scene, character):
-    who = f" The main character: {character}." if character else ""
-    return f"{scene['visual']}.{who} {LOOK}"
+def still_prompt(scene, characters):
+    """Add the look of each person the shot names (else of the main one), so a daughter never gets her dad's face."""
+    v = scene["visual"]
+    named = {n: look for n, look in characters.items() if n and n.lower() in v.lower()}
+    shown = named or dict(list(characters.items())[:1])
+    who = "".join(f" {n or 'The main character'}: {look}." for n, look in shown.items())
+    return f"{v}.{who} {LOOK}"
 
 
 def chunks(text, size=3):
@@ -129,7 +133,8 @@ def scene_video(i, sc, still, size, motion, out):
 def main():
     scenes_file, out, fmt = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
     story = json.loads(scenes_file.read_text())
-    scenes, character = story["scenes"], story.get("character", "")
+    scenes = story["scenes"]
+    character = story.get("characters") or ({"": story["character"]} if story.get("character") else {})
     size = SIZE[fmt]
     draw = make_draw(providers(out))
     motion = Motion(fmt)

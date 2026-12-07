@@ -24,3 +24,10 @@ probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width
 assert probe[0] == "1080,1920" and abs(float(probe[1]) - 2.5) < 0.1, probe
 assert not list(out.glob("cap0_*.png")) and not (out / "m0.mp4").exists()  # temp files cleaned
 print("realistic ok")
+
+cast = {"Liam": "a 32-year-old man, short brown hair", "Chloe": "an 8-year-old girl, blond pigtails"}
+pr = r.still_prompt({"visual": "Chloe holds up a drawing"}, cast)
+assert "Chloe: an 8-year-old girl" in pr and "Liam" not in pr, pr
+assert "Liam:" in r.still_prompt({"visual": "a phone glows in the dark"}, cast)  # nobody named: main character
+assert "The main character: x" in r.still_prompt({"visual": "a man"}, {"": "x"})  # old single-character stories
+print("cast ok")

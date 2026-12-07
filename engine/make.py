@@ -21,14 +21,14 @@ The hero is Pip, a small round creature. Return ONLY JSON:
   "tags": ["5 to 8 tags"],
   "scenes": [{{"narration": "1-2 short sentences", "mood": "dawn|day|dusk|night", "action": "idle|jump|walk|spin"}}]}}
 Use 4 to 6 scenes. {part}"""
-# realistic look: no Pip; one fixed character description is repeated in every shot so the AI keeps them consistent
+# realistic look: no Pip; each person's fixed look is added to every shot they are named in, so the AI keeps them consistent
 PROMPT_REAL = """Write an original, gripping 40-second fictional story for a realistic, cinematic YouTube Short about: {idea}
 Return ONLY JSON:
 {{"title": "<= 60 chars, curiosity hook",
   "description": "2 sentences",
   "tags": ["5 to 8 tags"],
-  "character": "one line describing how the main character looks (species or age, build, colors, clothing)",
-  "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot: who, doing what, where, light, camera angle"}}]}}
+  "characters": {{"First name": "how this character looks: species or age, sex, build, hair, colors, clothing"}},
+  "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot: who (by first name), doing what, where, light, camera angle"}}]}}
 Use 5 to 7 scenes. Plan them like a film: open on a wide establishing shot, then mix medium shots and close-ups
 (eyes, hands, small details), one clear action per shot, and end on an emotional close-up. {part}"""
 # blader/humanizer (MIT) rules, cut to what a narration needs: AI tells kill retention and read as mass-produced
@@ -86,6 +86,15 @@ def write_story(idea, fmt="short", look="cartoon"):
     return story
 
 
+def characters(s):
+    """{name: look} for every recurring person; an old single "character" line counts as the main one."""
+    c = s.get("characters")
+    out = {str(k).strip()[:40]: str(v).strip()[:300] for k, v in c.items() if str(k).strip() and str(v).strip()} if isinstance(c, dict) else {}
+    if not out and str(s.get("character") or "").strip():
+        out = {"": str(s["character"]).strip()[:300]}
+    return dict(list(out.items())[:4])
+
+
 def validate_story(s):
     """LLM output is untrusted: coerce it into a shape the renderer can't choke on."""
     scenes = [sc for sc in s.get("scenes") or [] if isinstance(sc, dict) and str(sc.get("narration", "")).strip()]
@@ -95,7 +104,7 @@ def validate_story(s):
         "title": str(s.get("title") or "Pip's little adventure")[:95],
         "description": str(s.get("description") or ""),
         "tags": [str(t) for t in (s.get("tags") or [])][:10],
-        "character": str(s.get("character") or "")[:300],
+        "characters": characters(s),
         "scenes": [{
             "narration": re.sub(r"[*_#`]", "", str(sc["narration"])).strip(),  # LLM markdown would be spoken
             "mood": sc.get("mood") if sc.get("mood") in MOODS else MOODS[i % 4],
@@ -142,7 +151,7 @@ def main():
 
     # 2. pictures: Pip in headless Blender (PNG frames), or realistic AI shots (s<i>.mp4 with captions)
     if a.look == "realistic":
-        (out / "real.json").write_text(json.dumps({"character": story["character"], "scenes": story["scenes"]}))
+        (out / "real.json").write_text(json.dumps({"characters": story["characters"], "scenes": story["scenes"]}))
         subprocess.run(["uv", "run", "--quiet", str(HERE / "realistic.py"), str(out / "real.json"), str(out), a.format], check=True)
     else:
         subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
