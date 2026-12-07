@@ -16,6 +16,8 @@ export HF_TOKEN=$(security find-generic-password -s studio-hf-token -w 2>/dev/nu
 export CF_ACCOUNT_ID=$(security find-generic-password -s studio-cf-account -w 2>/dev/null || true)
 export CF_API_TOKEN=$(security find-generic-password -s studio-cf-token -w 2>/dev/null || true)
 [[ -z $CF_API_TOKEN ]] && echo "note: no Cloudflare keys in Keychain; images come from Hugging Face only"
+export KAGGLE_USERNAME=$(security find-generic-password -s studio-kaggle-user -w 2>/dev/null || true)
+export KAGGLE_API_TOKEN=$(security find-generic-password -s studio-kaggle-key -w 2>/dev/null || true)
 
 curl -s localhost:11434/api/version >/dev/null || { ollama serve >/dev/null 2>&1 & sleep 5; }
 
@@ -33,10 +35,12 @@ upload_latest() {
   fi
 }
 echo "--- 1 YouTube Shorts (realistic)"
+# pictures Kaggle's free GPU finished overnight land in their story's folder, which then counts as pending below
+[[ -n $KAGGLE_API_TOKEN ]] && { (cd engine && uv run --quiet kaggle_stills.py pull "$ROOT/1-youtube-shorts/out") || echo "Kaggle pull failed"; }
 # odd days: a new story seeded by today's Google trends; even days (or no trend idea): your own ideas.txt
 # a Short stopped by the free image quota (story + voice saved, no final.mp4) is finished first, newest first
 pending=""; for d in $(ls -td 1-youtube-shorts/out/*/ 2>/dev/null); do
-  [[ -f $d/story.json && ! -f $d/final.mp4 ]] && { pending=$d; break; }; done
+  [[ -f $d/story.json && ! -f $d/final.mp4 && ! -f $d/kaggle.json ]] && { pending=$d; break; }; done  # kaggle.json: still on Kaggle
 if [[ -n $pending ]]; then
   echo "resuming ${${pending%/}:t}"
   (cd 1-youtube-shorts && python3 ../engine/make.py "$ROOT/${pending}story.json" --look realistic) && upload_latest 1-youtube-shorts \
@@ -44,6 +48,18 @@ if [[ -n $pending ]]; then
 else
   trend=""; (( $(date +%j) % 2 )) && trend=$(python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null)
   make_video 1-youtube-shorts "--look realistic" "$trend"
+fi
+# queue the next story's pictures on Kaggle (no daily limit, but a GPU can take ~10 h to free up): a later run makes it
+waiting=(1-youtube-shorts/out/*/kaggle.json(N))
+if [[ -n $KAGGLE_API_TOKEN && ${#waiting} == 0 ]]; then
+  idea=$(grep -v '^\s*#' 1-youtube-shorts/ideas.txt | grep -m1 .)
+  next=""; [[ -n $idea ]] && next=$(cd 1-youtube-shorts && python3 ../engine/make.py --idea "$idea" --look realistic --story-only | sed -n 's/^story only: //p')
+  if [[ -n $next ]]; then  # story written: the idea is used even if the push fails (the story then waits for Cloudflare/HF)
+    grep -vxF "$idea" 1-youtube-shorts/ideas.txt > 1-youtube-shorts/ideas.tmp && mv 1-youtube-shorts/ideas.tmp 1-youtube-shorts/ideas.txt
+    (cd engine && uv run --quiet kaggle_stills.py push "$next") || echo "Kaggle push failed; ${next:t} will be drawn by Cloudflare/HF"
+  else
+    echo "Kaggle: no story to queue"
+  fi
 fi
 [[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
 

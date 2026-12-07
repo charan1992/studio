@@ -132,6 +132,7 @@ def main():
     ap.add_argument("--voice", default="af_heart", help="Kokoro voice, e.g. af_heart, am_michael, bf_emma")
     ap.add_argument("--look", default="cartoon", choices=["cartoon", "realistic"],
                     help="cartoon = Pip in Blender; realistic = free AI stills + AI motion (engine/realistic.py)")
+    ap.add_argument("--story-only", action="store_true", help="write out/<slug>/story.json and stop (pictures made later)")
     a = ap.parse_args()
 
     story = validate_story(json.loads(pathlib.Path(a.story).read_text()) if a.story else write_story(a.idea, a.format, a.look))
@@ -140,6 +141,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "story.json").write_text(json.dumps(story, indent=2))
     print("story:", story["title"])
+    if a.story_only:
+        print("story only:", out)
+        return
 
     # 1. voice — Kokoro runs under uv (needs Python >= 3.10; this script stays on the system 3.9)
     (out / "render.json").write_text(json.dumps(story["scenes"]))
