@@ -23,3 +23,11 @@ for n in ["final.mp4", "metadata.json", "story.json", "c0.mp4", "c12.mp4", "v3.w
 clean(d)
 assert sorted(p.name for p in d.iterdir()) == ["book", "final.mp4", "metadata.json", "story.json"]
 print("clean ok")
+
+from make import ungrounded
+brief = "FACTS about 'valencia marathon': Thousands of runners joined on Sunday. Road closures in Valencia."
+ok = {"scenes": [{"narration": "Thousands of runners joined on Sunday. Roads closed in Valencia."}]}
+bad = {"scenes": [{"narration": "Thousands joined. Then runner Kipchoge won."}]}
+assert not ungrounded(ok, brief), ungrounded(ok, brief)
+assert "Kipchoge" in ungrounded(bad, brief), ungrounded(bad, brief)
+print("grounded ok")

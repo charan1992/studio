@@ -34,10 +34,14 @@ upload_latest() {
     (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$1"/out/*/ | head -1)") || echo "$1: upload failed"
   fi
 }
+trend_idea() {  # Mon-Fri: a fact explainer on a top Google search; weekends (or no explainable search): a story seeded by a trend
+  (( $(date +%u) < 6 )) && python3 engine/trends.py --explainer 1-youtube-shorts/used-ideas.txt 2>/dev/null && return
+  python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null
+}
 echo "--- 1 YouTube Shorts (realistic)"
 # pictures Kaggle's free GPU finished overnight land in their story's folder, which then counts as pending below
 [[ -n $KAGGLE_API_TOKEN ]] && { (cd engine && uv run --quiet kaggle_stills.py pull "$ROOT/1-youtube-shorts/out") || echo "Kaggle pull failed"; }
-# odd days: a new story seeded by today's Google trends; even days (or no trend idea): your own ideas.txt
+# every day: today's Google trends (explainer on weekdays, story on weekends); no trend idea: your own ideas.txt
 # a Short stopped by the free image quota (story + voice saved, no final.mp4) is finished first, newest first
 pending=""; for d in $(ls -td 1-youtube-shorts/out/*/ 2>/dev/null); do
   [[ -f $d/story.json && ! -f $d/final.mp4 && ! -f $d/kaggle.json ]] && { pending=$d; break; }; done  # kaggle.json: still on Kaggle
@@ -46,13 +50,13 @@ if [[ -n $pending ]]; then
   (cd 1-youtube-shorts && python3 ../engine/make.py "$ROOT/${pending}story.json" --look realistic) && upload_latest 1-youtube-shorts \
     || echo "resume failed: ${${pending%/}:t}"
 else
-  trend=""; (( $(date +%j) % 2 )) && trend=$(python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null)
+  trend=$(trend_idea)
   make_video 1-youtube-shorts "--look realistic" "$trend"
 fi
 # queue the next story's pictures on Kaggle (no daily limit, but a GPU can take ~10 h to free up): a later run makes it
 waiting=(1-youtube-shorts/out/*/kaggle.json(N))
 if [[ -n $KAGGLE_API_TOKEN && ${#waiting} == 0 ]]; then
-  idea=$(grep -v '^\s*#' 1-youtube-shorts/ideas.txt | grep -m1 .)
+  idea=$(trend_idea); [[ -z $idea ]] && idea=$(grep -v '^\s*#' 1-youtube-shorts/ideas.txt | grep -m1 .)
   next=""; [[ -n $idea ]] && next=$(cd 1-youtube-shorts && python3 ../engine/make.py --idea "$idea" --look realistic --story-only | sed -n 's/^story only: //p')
   if [[ -n $next ]]; then  # story written: the idea is used even if the push fails (the story then waits for Cloudflare/HF)
     grep -vxF "$idea" 1-youtube-shorts/ideas.txt > 1-youtube-shorts/ideas.tmp && mv 1-youtube-shorts/ideas.tmp 1-youtube-shorts/ideas.txt

@@ -31,6 +31,20 @@ Return ONLY JSON:
   "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot: who (by first name), doing what, where, light, camera angle"}}]}}
 Use 5 to 7 scenes. Plan them like a film: open on a wide establishing shot, then mix medium shots and close-ups
 (eyes, hands, small details), one clear action per shot, and end on an emotional close-up. {part}"""
+# trend explainer: the brief carries the only facts allowed (Wikipedia summary + news headlines from the feed)
+PROMPT_FACT = """Write a 35-second YouTube Short that explains why this is a top search today. Brief: {idea}
+Return ONLY JSON:
+{{"title": "<= 60 chars, honest curiosity hook that names the topic",
+  "description": "2 sentences",
+  "tags": ["5 to 8 tags"],
+  "characters": {{}},
+  "scenes": [{{"narration": "1-2 short sentences", "visual": "one cinematic shot of a place, object, crowd seen from behind, or detail; only what a camera sees (no sound, no effects), no recognizable real person, no text on screen"}}]}}
+Use 5 to 6 scenes. Open with the question people are asking, then the facts in order of interest, end with one line on what to watch next.
+Every sentence must carry a fact from the brief: no filler, no opinions, no 'fans will love it'. Use ONLY the facts in the brief: never add a number, date, score, name, quote or cause that is not there; if unsure, leave it out. {part}"""
+PROMPT_SHOTS = """Each numbered line below is narration for one shot of a YouTube Short. For each line write one filmable shot:
+a place, object, weather, a crowd seen from behind, or a close detail. Only what a camera sees: no sound, no effects, no
+text on screen, no recognizable real person. Return ONLY JSON: {{"shots": ["one shot per line, same order"]}}{part}
+{idea}"""
 # blader/humanizer (MIT) rules, cut to what a narration needs: AI tells kill retention and read as mass-produced
 HUMAN = (" Write like a person telling a friend: plain everyday words, short sentences, vary how sentences start, concrete"
          " details (a name, a sound, a smell). Never use dashes, 'not X but Y', lists of three, or words like delve,"
@@ -74,7 +88,35 @@ def ask_valid(idea, part, tries=3, template=PROMPT):
     return best
 
 
+def ungrounded(story, brief):
+    """Names and numbers in the narration that the brief never mentioned (not counting a sentence's first word)."""
+    low, bad = brief.lower(), []
+    for sc in story["scenes"]:
+        for sentence in re.split(r"(?<=[.!?])\s+", sc["narration"]):
+            bad += [w for w in re.findall(r"\b[A-Z][\w'-]+|\d[\d,.]*", sentence)[(0 if sentence[:1].isdigit() else 1):]
+                    if w.lower().rstrip(".,") not in low]
+    return bad
+
+
 def write_story(idea, fmt="short", look="cartoon"):
+    if idea.startswith("FACTS about"):
+        part = REAL_PART.replace("Keep it believable; end with an emotional or surprising payoff, no jokes.", "Calm, clear and factual.")
+        best = None
+        for _ in range(3):  # a small model sometimes skips the shots or invents names and numbers: ask again
+            story = ask_valid(idea, part + " Keep a question from the brief a question; do not turn it into a claim.", template=PROMPT_FACT)
+            if any(sc["visual"] == sc["narration"] for sc in story["scenes"]):  # the model skipped the shots: ask for just those
+                try:
+                    shots = ask("\n".join(f"{i + 1}. {sc['narration']}" for i, sc in enumerate(story["scenes"])), "", template=PROMPT_SHOTS).get("shots") or []
+                    if len(shots) == len(story["scenes"]):
+                        for sc, shot in zip(story["scenes"], shots):
+                            sc["visual"] = re.sub(r"[*_#`]", "", str(shot)).strip()
+                except (json.JSONDecodeError, OSError, AttributeError):
+                    pass
+            bad = [sc for sc in story["scenes"] if sc["visual"] == sc["narration"]] or ungrounded(story, idea)
+            best = best or story
+            if not bad:
+                return dict(story, kind="explainer")
+        return dict(best, kind="explainer")
     template = PROMPT_REAL if look == "realistic" else PROMPT
     if fmt == "short":
         return ask_valid(idea, REAL_PART if look == "realistic" else SHORT_PART, template=template)
@@ -105,6 +147,7 @@ def validate_story(s):
         "description": str(s.get("description") or ""),
         "tags": [str(t) for t in (s.get("tags") or [])][:10],
         "characters": characters(s),
+        "kind": "explainer" if s.get("kind") == "explainer" else "story",
         "scenes": [{
             "narration": re.sub(r"[*_#`]", "", str(sc["narration"])).strip(),  # LLM markdown would be spoken
             "mood": sc.get("mood") if sc.get("mood") in MOODS else MOODS[i % 4],
@@ -185,7 +228,8 @@ def main():
 
     meta = {
         "title": story["title"] + (" #shorts" if a.format == "short" else ""),
-        "description": story["description"] + ("\n\nA fictional story. Visuals made with AI." if a.look == "realistic" else
+        "description": story["description"] + (("\n\nSummarised from public sources (Wikipedia and news headlines). Visuals are AI-made, not real footage."
+                                                if story["kind"] == "explainer" else "\n\nA fictional story. Visuals made with AI.") if a.look == "realistic" else
                                                "\n\nAnimated with AI-assisted tools. #animation") + (" #shorts" if a.format == "short" else ""),
         "tags": story["tags"],
         "madeForKids": False,  # board decides per channel; this is a legal (COPPA) declaration, not a style choice

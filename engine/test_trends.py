@@ -11,3 +11,14 @@ ideas = [{"idea": "Malik Nabers saves a puppy"},                                
 assert t.pick(ideas, tr, used) == ideas[3]["idea"], t.pick(ideas, tr, used)
 assert t.pick(ideas[:3], tr, used) is None
 print("trends ok")
+
+items = [("city shooting", ["Police say"]),                                     # unsafe -> out
+         ("star divorce", ["Pair split", "Lawyers"]),                              # private life -> out
+         ("unknown name", ["only one headline"]),                                  # nothing to explain from -> out
+         ("valencia marathon 2026", ["Thousands run", "Road closures", "Weather cold"]),
+         ("cold front", ["Snow expected"])]
+fake = lambda t: f"{t} summary." if t == "cold front" else ""
+idea = t.explainer_idea(items, [], fake)
+assert idea.startswith("FACTS about 'valencia marathon 2026'") and "Thousands run" in idea and "Police" not in idea, idea
+assert t.explainer_idea(items, ["FACTS about 'valencia marathon 2026'"], fake).startswith("FACTS about 'cold front'")  # wiki + 1 headline
+print("explainer ok")
