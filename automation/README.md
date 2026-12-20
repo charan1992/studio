@@ -23,5 +23,5 @@ prompts to Kaggle's free T4 (`engine/kaggle_stills.py`, Z-Image Turbo, ~2.5 min 
 hold the job ~10 hours before a GPU frees up, so a later run collects the pictures and finishes that Short. A job that
 fails or waits over 2 days is dropped and Cloudflare/HF draw that story instead. One job at a time.
 
-## Pause videos
-Put a date in `automation/pause-video-until` (`echo 2026-12-27 > automation/pause-video-until`): no Short or episode is made up to and including that day. Books and Etsy packs still run. Delete the file to resume.
+## Pause the run
+`echo 2027-01-03 > automation/pause-until`: nothing runs (videos, books, Etsy packs) up to and including that day. Delete the file to resume.

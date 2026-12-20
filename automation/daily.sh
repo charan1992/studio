@@ -9,6 +9,10 @@ export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
 mkdir -p automation/logs
 exec >> "automation/logs/$(date +%F).log" 2>&1
 echo "=== $(date) ==="
+# automation/pause-until holds a date (YYYY-MM-DD): the whole run does nothing up to and including it
+if [[ -f automation/pause-until && ! $(date +%F) > $(<automation/pause-until) ]]; then
+  echo "paused until $(<automation/pause-until) (delete automation/pause-until to resume)"; exit 0
+fi
 
 # HF token lives in the macOS Keychain, never in the repo (store once: see automation/README.md)
 export HF_TOKEN=$(security find-generic-password -s studio-hf-token -w 2>/dev/null || true)
@@ -38,11 +42,6 @@ trend_idea() {  # Mon-Fri: a fact explainer on a top Google search; weekends (or
   (( $(date +%u) < 6 )) && python3 engine/trends.py --explainer 1-youtube-shorts/used-ideas.txt 2>/dev/null && return
   python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null
 }
-# automation/pause-video-until holds a date (YYYY-MM-DD): no video pictures or rendering up to and including it
-pause=""; [[ -f automation/pause-video-until ]] && pause=$(<automation/pause-video-until)
-if [[ -n $pause && ! $(date +%F) > $pause ]]; then
-  echo "--- videos paused until $pause (delete automation/pause-video-until to resume)"
-else
 echo "--- 1 YouTube Shorts (realistic)"
 # pictures Kaggle's free GPU finished overnight land in their story's folder, which then counts as pending below
 [[ -n $KAGGLE_API_TOKEN ]] && { (cd engine && uv run --quiet kaggle_stills.py pull "$ROOT/1-youtube-shorts/out") || echo "Kaggle pull failed"; }
@@ -71,7 +70,6 @@ if [[ -n $KAGGLE_API_TOKEN && ${#waiting} == 0 ]]; then
   fi
 fi
 [[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
-fi  # videos not paused
 
 # books after the videos: they use most of the free image quota, and a Short needs only ~6 images
 echo "--- 3 Amazon KDP: book queue"
