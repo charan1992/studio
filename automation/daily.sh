@@ -34,15 +34,16 @@ make_video() {  # $1 business folder, $2 extra make.py args, $3 optional idea; e
   upload_latest "$dir"
 }
 upload_latest() {
-  if [[ -f engine/token.json ]]; then  # YouTube connected once by hand (first upload opens a browser)
-    (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$1"/out/*/ | head -1)") || echo "$1: upload failed"
+  local ch=motivation; [[ $1 == 2-* ]] && ch=pip
+  if [[ -f engine/token-$ch.json ]]; then  # each channel connected once by hand: see engine/README.md
+    (cd engine && uv run --quiet upload.py "$(ls -td "$ROOT/$1"/out/*/ | head -1)" $ch) || echo "$1: upload failed"
   fi
 }
 trend_idea() {  # Mon-Fri: a fact explainer on a top Google search; weekends (or no explainable search): a story seeded by a trend
   (( $(date +%u) < 6 )) && python3 engine/trends.py --explainer 1-youtube-shorts/used-ideas.txt 2>/dev/null && return
   python3 engine/trends.py 1-youtube-shorts/used-ideas.txt 2>/dev/null
 }
-echo "--- 1 YouTube Shorts (realistic)"
+echo "--- 1 YouTube Shorts (animated film style)"
 # pictures Kaggle's free GPU finished overnight land in their story's folder, which then counts as pending below
 [[ -n $KAGGLE_API_TOKEN ]] && { (cd engine && uv run --quiet kaggle_stills.py pull "$ROOT/1-youtube-shorts/out") || echo "Kaggle pull failed"; }
 # every day: today's Google trends (explainer on weekdays, story on weekends); no trend idea: your own ideas.txt
@@ -51,17 +52,17 @@ pending=""; for d in $(ls -td 1-youtube-shorts/out/*/ 2>/dev/null); do
   [[ -f $d/story.json && ! -f $d/final.mp4 && ! -f $d/kaggle.json ]] && { pending=$d; break; }; done  # kaggle.json: still on Kaggle
 if [[ -n $pending ]]; then
   echo "resuming ${${pending%/}:t}"
-  (cd 1-youtube-shorts && python3 ../engine/make.py "$ROOT/${pending}story.json" --look realistic) && upload_latest 1-youtube-shorts \
+  (cd 1-youtube-shorts && python3 ../engine/make.py "$ROOT/${pending}story.json" --look animated) && upload_latest 1-youtube-shorts \
     || echo "resume failed: ${${pending%/}:t}"
 else
   trend=$(trend_idea)
-  make_video 1-youtube-shorts "--look realistic" "$trend"
+  make_video 1-youtube-shorts "--look animated" "$trend"
 fi
 # queue the next story's pictures on Kaggle (no daily limit, but a GPU can take ~10 h to free up): a later run makes it
 waiting=(1-youtube-shorts/out/*/kaggle.json(N))
 if [[ -n $KAGGLE_API_TOKEN && ${#waiting} == 0 ]]; then
   idea=$(trend_idea); [[ -z $idea ]] && idea=$(grep -v '^\s*#' 1-youtube-shorts/ideas.txt | grep -m1 .)
-  next=""; [[ -n $idea ]] && next=$(cd 1-youtube-shorts && python3 ../engine/make.py --idea "$idea" --look realistic --story-only | sed -n 's/^story only: //p')
+  next=""; [[ -n $idea ]] && next=$(cd 1-youtube-shorts && python3 ../engine/make.py --idea "$idea" --look animated --story-only | sed -n 's/^story only: //p')
   if [[ -n $next ]]; then  # story written: the idea is used even if the push fails (the story then waits for Cloudflare/HF)
     grep -vxF "$idea" 1-youtube-shorts/ideas.txt > 1-youtube-shorts/ideas.tmp && mv 1-youtube-shorts/ideas.tmp 1-youtube-shorts/ideas.txt
     (cd engine && uv run --quiet kaggle_stills.py push "$next") || echo "Kaggle push failed; ${next:t} will be drawn by Cloudflare/HF"
@@ -69,7 +70,7 @@ if [[ -n $KAGGLE_API_TOKEN && ${#waiting} == 0 ]]; then
     echo "Kaggle: no story to queue"
   fi
 fi
-[[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long"; }
+[[ $(date +%u) == 7 ]] && { echo "--- 2 Animation channel (Sunday)"; make_video 2-animation-channel "--format long --look animated"; }
 
 # books after the videos: they use most of the free image quota, and a Short needs only ~6 images
 echo "--- 3 Amazon KDP: book queue"

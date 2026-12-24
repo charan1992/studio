@@ -13,6 +13,7 @@ MOODS = ("dawn", "day", "dusk", "night")
 ACTIONS = ("idle", "jump", "walk", "spin")
 BLENDER = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
 HERE = pathlib.Path(__file__).resolve().parent
+PIP = "a small round fluffy sky-blue creature with huge amber eyes, tiny arms, two little feet and a single curly tuft on top"
 
 PROMPT = """Write an original, warm, funny 40-second story for a YouTube Short about: {idea}
 The hero is Pip, a small round creature. Return ONLY JSON:
@@ -117,9 +118,9 @@ def write_story(idea, fmt="short", look="cartoon"):
             if not bad:
                 return dict(story, kind="explainer")
         return dict(best, kind="explainer")
-    template = PROMPT_REAL if look == "realistic" else PROMPT
+    template = PROMPT_REAL if look != "cartoon" else PROMPT
     if fmt == "short":
-        return ask_valid(idea, REAL_PART if look == "realistic" else SHORT_PART, template=template)
+        return ask_valid(idea, REAL_PART if look != "cartoon" else SHORT_PART, template=template)
     story = None
     for act in ACTS:
         so_far = " ".join(sc["narration"] for sc in story["scenes"]) if story else ""
@@ -173,14 +174,16 @@ def main():
     ap.add_argument("--format", default="short", choices=["short", "long"], help="long = 16:9 episode for the animation channel")
     ap.add_argument("--idea", default="a tiny creature who is afraid of its own shadow")
     ap.add_argument("--voice", default="af_heart", help="Kokoro voice, e.g. af_heart, am_michael, bf_emma")
-    ap.add_argument("--look", default="cartoon", choices=["cartoon", "realistic"],
-                    help="cartoon = Pip in Blender; realistic = free AI stills + AI motion (engine/realistic.py)")
+    ap.add_argument("--look", default="cartoon", choices=["cartoon", "realistic", "animated"],
+                    help="cartoon = Pip in Blender; realistic/animated = free AI stills + motion (engine/realistic.py); animated = 3D film style")
     ap.add_argument("--story-only", action="store_true", help="write out/<slug>/story.json and stop (pictures made later)")
     a = ap.parse_args()
 
     story = validate_story(json.loads(pathlib.Path(a.story).read_text()) if a.story else write_story(a.idea, a.format, a.look))
     W, H = SIZE[a.format]
     out = pathlib.Path.cwd() / "out" / slug(story["title"])  # run from 1-youtube-shorts/ or 2-animation-channel/: output lands there
+    if "Pip" in story["characters"]:
+        story["characters"]["Pip"] = PIP  # the channel's hero looks the same in every episode
     out.mkdir(parents=True, exist_ok=True)
     (out / "story.json").write_text(json.dumps(story, indent=2))
     print("story:", story["title"])
@@ -197,8 +200,8 @@ def main():
     print("voice done:", round(sum(s["seconds"] for s in story["scenes"]), 1), "s")
 
     # 2. pictures: Pip in headless Blender (PNG frames), or realistic AI shots (s<i>.mp4 with captions)
-    if a.look == "realistic":
-        (out / "real.json").write_text(json.dumps({"characters": story["characters"], "scenes": story["scenes"]}))
+    if a.look != "cartoon":
+        (out / "real.json").write_text(json.dumps({"style": a.look, "characters": story["characters"], "scenes": story["scenes"]}))
         subprocess.run(["uv", "run", "--quiet", str(HERE / "realistic.py"), str(out / "real.json"), str(out), a.format], check=True)
     else:
         subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender_scene.py"), "--",
@@ -209,7 +212,7 @@ def main():
     clips = []
     for i, sc in enumerate(story["scenes"]):
         clip = out / f"c{i}.mp4"
-        frames = ["-i", str(out / f"s{i}.mp4")] if a.look == "realistic" else ["-framerate", str(FPS), "-i", str(out / f"s{i}" / "%04d.png")]
+        frames = ["-i", str(out / f"s{i}.mp4")] if a.look != "cartoon" else ["-framerate", str(FPS), "-i", str(out / f"s{i}" / "%04d.png")]
         run("ffmpeg", "-y", *frames, "-i", str(out / f"v{i}.wav"),
             "-vf", f"scale={W}:{H}:flags=lanczos", "-af", "apad", "-shortest",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-ar", "48000", str(clip))
@@ -229,7 +232,7 @@ def main():
     meta = {
         "title": story["title"] + (" #shorts" if a.format == "short" else ""),
         "description": story["description"] + (("\n\nSummarised from public sources (Wikipedia and news headlines). Visuals are AI-made, not real footage."
-                                                if story["kind"] == "explainer" else "\n\nA fictional story. Visuals made with AI.") if a.look == "realistic" else
+                                                if story["kind"] == "explainer" else "\n\nA fictional story. Visuals made with AI.") if a.look != "cartoon" else
                                                "\n\nAnimated with AI-assisted tools. #animation") + (" #shorts" if a.format == "short" else ""),
         "tags": story["tags"],
         "madeForKids": False,  # board decides per channel; this is a legal (COPPA) declaration, not a style choice

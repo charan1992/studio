@@ -23,6 +23,8 @@ LTX_SIZE = {"short": (896, 512), "long": (512, 896)}  # (height, width), as free
 FONT = "/System/Library/Fonts/Supplemental/Arial Rounded Bold.ttf"
 LOOK = ("photorealistic cinematic film still, natural light, shallow depth of field, 35mm lens, rich detail, "
         "true to life, no text, no letters, no watermark")
+ANIMATED = ("3D animated family feature film still, appealing stylized characters with big expressive eyes, soft global "
+            "illumination, rich warm color, cinematic composition, no text, no letters, no watermark")
 MOVES = ("in", "out", "left", "right")
 
 
@@ -30,13 +32,13 @@ def run(*cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
-def still_prompt(scene, characters):
+def still_prompt(scene, characters, look=LOOK):
     """Add the look of each person the shot names (else of the main one), so a daughter never gets her dad's face."""
     v = scene["visual"]
     named = {n: look for n, look in characters.items() if n and n.lower() in v.lower()}
     shown = named or dict(list(characters.items())[:1])
     who = "".join(f" {n or 'The main character'}: {look}." for n, look in shown.items())
-    return f"{v}.{who} {LOOK}"
+    return f"{v}.{who} {look}"
 
 
 def chunks(text, size=3):
@@ -141,7 +143,7 @@ def main():
     for i, sc in enumerate(scenes):
         still = out / f"still{i}.jpg"
         if not still.exists():  # resume
-            src = draw(still_prompt(sc, character), *(size if fmt == "long" else (768, 1344)))
+            src = draw(still_prompt(sc, character, ANIMATED if story.get("style") == "animated" else LOOK), *(size if fmt == "long" else (768, 1344)))
             ImageOps.fit(Image.open(src).convert("RGB"), size, Image.LANCZOS).save(still, quality=95)
         scene_video(i, sc, still, size, motion, out)
         print(f"scene {i + 1}/{len(scenes)} done", flush=True)

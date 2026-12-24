@@ -4,7 +4,7 @@
 # ///
 """Upload a finished short to YouTube as PRIVATE. A human reviews and publishes it in YouTube Studio.
 
-  uv run upload.py out/<slug>
+  uv run upload.py out/<slug> [channel]      # channel: any short name, e.g. pip | motivation | marketing
 Needs client_secret.json (see README). The first run opens a browser for the channel owner to sign in.
 """
 import json, pathlib, sys
@@ -17,20 +17,20 @@ from googleapiclient.http import MediaFileUpload
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
-TOKEN = HERE / "token.json"  # secret: never commit or share
 
 
-def creds():
-    c = Credentials.from_authorized_user_file(str(TOKEN), SCOPES) if TOKEN.exists() else None
+def creds(channel=""):
+    token = HERE / (f"token-{channel}.json" if channel else "token.json")  # one sign-in per channel; secret, never commit
+    c = Credentials.from_authorized_user_file(str(token), SCOPES) if token.exists() else None
     if c and c.expired and c.refresh_token:
         c.refresh(Request())
     if not c or not c.valid:
         c = InstalledAppFlow.from_client_secrets_file(str(HERE / "client_secret.json"), SCOPES).run_local_server(port=0)
-    TOKEN.write_text(c.to_json())
+    token.write_text(c.to_json())
     return c
 
 
-def main(folder):
+def main(folder, channel=""):
     folder = pathlib.Path(folder)
     meta = json.loads((folder / "metadata.json").read_text())
     body = {
@@ -40,7 +40,7 @@ def main(folder):
                    "selfDeclaredMadeForKids": meta["madeForKids"],
                    "containsSyntheticMedia": True},
     }
-    yt = build("youtube", "v3", credentials=creds())
+    yt = build("youtube", "v3", credentials=creds(channel))
     req = yt.videos().insert(part="snippet,status", body=body,
                              media_body=MediaFileUpload(str(folder / "final.mp4"), resumable=True))
     resp = None
@@ -50,4 +50,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

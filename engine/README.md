@@ -22,6 +22,10 @@ cd engine && mkdir -p models && for f in kokoro-v1.0.onnx voices-v1.0.bin; do cu
 1. console.cloud.google.com → new project → enable **YouTube Data API v3**.
 2. OAuth consent screen → External → add your Google account as a test user.
 3. Credentials → OAuth client ID → **Desktop app** → save as `engine/client_secret.json`.
-4. Run `upload.py` once by hand; sign in in the browser. This creates `engine/token.json`, and from then on the daily run uploads by itself.
+4. Once per channel, upload any finished video by hand and pick that channel in the browser:
+   `uv run upload.py ../1-youtube-shorts/out/<title> motivation`, then `... ../2-animation-channel/out/<title> pip`, then `marketing`.
+   This creates `engine/token-<channel>.json`; from then on the daily run uploads Shorts to `motivation` and episodes to `pip`.
+   YouTube keeps uploads from a new, unaudited API project locked **private**: to publish them, request the API audit, or
+   upload by hand in YouTube Studio.
 
 Keep `client_secret.json` and `token.json` private (git ignores them). Tests: `python3 test_make.py`, `python3 test_higgsfield.py`, `uv run test_realistic.py`.
